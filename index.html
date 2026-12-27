@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="pt-BR" class="tema-dark">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MyWin: seu Windows em pixel art</title>
+    <meta name="description" content="Wallpaper animado, barra, widgets e uma notch esperta para o Windows 11. Leve, com 9 temas em pixel art.">
+    <link rel="icon" data-tb href="/uploads/2026/12/075a1426b69a3cb8ac1c8feb.png">
+    <link rel="apple-touch-icon" data-tb href="/uploads/2026/12/075a1426b69a3cb8ac1c8feb.png">
+    <link rel="canonical" href="https://mywin.souerick.com/">
+    <meta property="og:site_name" content="MyWin">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="MyWin: seu Windows em pixel art">
+    <meta property="og:description" content="Wallpaper animado, barra, widgets e uma notch esperta para o Windows 11. Leve, com 9 temas em pixel art.">
+    <meta property="og:url" content="https://mywin.souerick.com/">
+    <meta property="og:locale" content="pt_BR">
+    <meta property="og:image" content="https://mywin.souerick.com/uploads/2026/12/594bdd31392b9263fbdf6a99.png">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <link rel="alternate" type="application/rss+xml" title="MyWin" href="https://mywin.souerick.com/rss.xml">
+    <link rel="stylesheet" href="/tema/assets/vendor/lenis.css?v=1798393835">
+    <link rel="stylesheet" href="/tema/assets/css/fontes.css?v=1798394513">
+    <link rel="stylesheet" href="/tema/assets/css/base.css?v=1798393835">
+    <link rel="stylesheet" href="/tema/assets/css/mywin.css?v=1798398086">
+    <style>:root{--t-painel:#2a1238;--t-borda:#8c3570;--t-acento:#fcb45c;--t-texto:#fff1da;--cena:url(/tema/assets/cenas/sertao.png?v=1798394173)}</style>
+    <script>
+        // Esconde o que vai animar só até o js/animacoes.js assumir (nunca por mais de 2,5 s)
+        if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            document.documentElement.classList.add('anima');
+            setTimeout(() => window.__tbAnimou || document.documentElement.classList.remove('anima'), 2500);
+        }
+    </script>
+</head>
+<body>
+<a class="pular" href="#conteudo">Pular para o conteúdo</a>
+<header class="topo">
+    <nav class="nav container" aria-label="Principal">
+        <a class="marca" href="/"><i class="marca-janela" aria-hidden="true"></i>MyWin</a>
+        <input type="checkbox" id="menu" class="menu-check" aria-label="Abrir menu">
+        <label for="menu" class="menu-botao" aria-hidden="true"><svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg></label>
+        <div class="nav-links">
+            <a href="#notch">Notch</a><a href="#barra">Barra</a><a href="#widgets">Widgets</a><a href="#leveza">Leveza</a><a href="#faq">Dúvidas</a>            <a class="botao botao-primario botao-p" href="https://github.com/erickn-dev/mywin/releases/latest/download/MyWin.exe">Baixar para Windows</a>        </div>
+    </nav>
+</header>
+<main id="conteudo">
+<section class="mesa" data-mesa>
+    <div class="mesa-fundo" aria-hidden="true">
+        <picture><source srcset="/tema/assets/cenas/sertao.png?v=1798394173" media="(prefers-reduced-motion: reduce)"><img src="/tema/assets/cenas/sertao.webp?v=1798394173" alt=""></picture>
+    </div>
+    <div class="mesa-dentro container">
+        <div class="mesa-texto" data-hero>
+            <h1 class="contorno">Seu Windows em pixel art</h1>
+            <div class="painel mesa-painel">
+                <p>O MyWin troca o wallpaper, a barra de tarefas e os widgets, e põe no topo da tela uma notch que abre no que você precisa. Escolha um tema aí embaixo e veja a página mudar.</p>
+                <div class="botoes">
+                    <a class="botao botao-primario" href="https://github.com/erickn-dev/mywin/releases/latest/download/MyWin.exe">Baixar para Windows</a>                    <a class="botao botao-secundario" href="#notch">Mexer na notch</a>                                    </div>
+            </div>
+        </div>
+        <div class="mesa-widgets" data-hero aria-hidden="true">
+            <div class="painel widget w-relogio">
+    <p class="w-hora" data-hora>10:30</p><p class="w-leve" data-data>segunda, 1 jan</p>
+</div>
+<div class="painel widget w-clima">
+    <img class="w-sol" src="/tema/assets/img/w-clima.png?v=1798394259" alt="" width="16" height="16" draggable="false"><div><p class="w-grande">28°</p><p class="w-leve">Sol e nuvens</p></div>
+</div>
+        </div>
+    </div>
+        <div class="doca" role="group" aria-label="Trocar o tema">
+                    <button type="button" class="tema-botao" aria-pressed="true" aria-label="Tema Sertão"
+                data-cena="sertao" data-cores="#2a1238 #8c3570 #fcb45c #fff1da" data-anim="/tema/assets/cenas/sertao.webp?v=1798394173" data-fixo="/tema/assets/cenas/sertao.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/sertao.png?v=1798394173)"></span><span class="dica">Sertão</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Maresia"
+                data-cena="maresia" data-cores="#0b1740 #2f6c93 #8fe0d8 #effaf6" data-anim="/tema/assets/cenas/maresia.webp?v=1798394173" data-fixo="/tema/assets/cenas/maresia.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/maresia.png?v=1798394173)"></span><span class="dica">Maresia</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Garoa"
+                data-cena="garoa" data-cores="#15102a #5e3868 #ff7fa0 #f6eeff" data-anim="/tema/assets/cenas/garoa.webp?v=1798394173" data-fixo="/tema/assets/cenas/garoa.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/garoa.png?v=1798394173)"></span><span class="dica">Garoa</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Vaga-lumes"
+                data-cena="vagalumes" data-cores="#07202a #2f6e60 #e4f27a #f0fbe4" data-anim="/tema/assets/cenas/vagalumes.webp?v=1798394173" data-fixo="/tema/assets/cenas/vagalumes.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/vagalumes.png?v=1798394173)"></span><span class="dica">Vaga-lumes</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Aurora"
+                data-cena="aurora" data-cores="#0a1c34 #3a7490 #6ff0b8 #f0fafc" data-anim="/tema/assets/cenas/aurora.webp?v=1798394173" data-fixo="/tema/assets/cenas/aurora.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/aurora.png?v=1798394173)"></span><span class="dica">Aurora</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Órbita"
+                data-cena="orbita" data-cores="#120c2c #5a3f8a #f9b87a #f4f0ff" data-anim="/tema/assets/cenas/orbita.webp?v=1798394173" data-fixo="/tema/assets/cenas/orbita.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/orbita.png?v=1798394173)"></span><span class="dica">Órbita</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Ipê"
+                data-cena="ipe" data-cores="#1e3a2a #6e8a3a #ffd84a #fffbe8" data-anim="/tema/assets/cenas/ipe.webp?v=1798394173" data-fixo="/tema/assets/cenas/ipe.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/ipe.png?v=1798394173)"></span><span class="dica">Ipê</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Recife"
+                data-cena="recife" data-cores="#0a2a50 #2c86a8 #ff9a6a #effcff" data-anim="/tema/assets/cenas/recife.webp?v=1798394173" data-fixo="/tema/assets/cenas/recife.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/recife.png?v=1798394173)"></span><span class="dica">Recife</span>
+            </button>
+                    <button type="button" class="tema-botao" aria-pressed="false" aria-label="Tema Arraiá"
+                data-cena="arraia" data-cores="#241246 #7a3a70 #ffc04a #fff4dc" data-anim="/tema/assets/cenas/arraia.webp?v=1798394173" data-fixo="/tema/assets/cenas/arraia.png?v=1798394173">
+                <span class="tema-foto" style="background-image:url(/tema/assets/cenas/arraia.png?v=1798394173)"></span><span class="dica">Arraiá</span>
+            </button>
+                <i class="doca-risco" aria-hidden="true"></i>
+        <button type="button" class="tema-botao pausar" aria-pressed="false" aria-label="Parar o wallpaper" data-pausar><span class="tema-foto"><i></i></span><span class="dica">Parar</span></button>
+    </div>
+    </section>
+<section id="notch" class="secao container">
+    <div class="cabeca" data-revelar><h2>A notch abre no que você precisa</h2><p>Ela fica escondida no topo da tela. Passe o mouse e ela já vem na aba que faz sentido agora. Toque em uma situação para ver.</p></div>    <div class="cena-notch" data-revelar>
+        <div class="situacoes" role="group" aria-label="Situações">
+                            <button type="button" class="situacao" data-aba="copiados" aria-pressed="true">
+                    <strong>Você tirou um print</strong><span class="situacao-texto"><span>Ela abre em Copiados com a imagem pronta. Arraste até o terminal, ou clique para copiar.</span></span>
+                </button>
+                            <button type="button" class="situacao" data-aba="musica" aria-pressed="false">
+                    <strong>Está tocando música</strong><span class="situacao-texto"><span>Capa, título e controles, sem voltar para o app que está tocando.</span></span>
+                </button>
+                            <button type="button" class="situacao" data-aba="notificacoes" aria-pressed="false">
+                    <strong>Chegou uma mensagem</strong><span class="situacao-texto"><span>Mostra quem mandou por alguns segundos e guarda o aviso para depois.</span></span>
+                </button>
+                            <button type="button" class="situacao" data-aba="volume" aria-pressed="false">
+                    <strong>Um app está alto demais</strong><span class="situacao-texto"><span>Abaixa só aquele app. O resto continua como estava.</span></span>
+                </button>
+                            <button type="button" class="situacao" data-aba="arquivos" aria-pressed="false">
+                    <strong>Vai usar um arquivo já já</strong><span class="situacao-texto"><span>Solte na notch, troque de janela e pegue de volta quando precisar.</span></span>
+                </button>
+                            <button type="button" class="situacao" data-aba="lembretes" aria-pressed="false">
+                    <strong>Não pode esquecer de algo</strong><span class="situacao-texto"><span>Escreva e escolha daqui a quanto tempo quer ser avisado.</span></span>
+                </button>
+                    </div>
+        <div class="tela tela-notch">
+            <div class="notch" data-notch data-inicial="copiados">
+                <div class="notch-abas" role="tablist" aria-label="Abas da notch">
+                                            <button type="button" role="tab" id="aba-musica" aria-controls="painel-musica" aria-label="Música" aria-selected="false" tabindex="-1" data-aba="musica"><img class="arte" src="/tema/assets/img/n-musica.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                            <button type="button" role="tab" id="aba-notificacoes" aria-controls="painel-notificacoes" aria-label="Notificações" aria-selected="false" tabindex="-1" data-aba="notificacoes"><img class="arte" src="/tema/assets/img/n-notificacoes.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                            <button type="button" role="tab" id="aba-volume" aria-controls="painel-volume" aria-label="Volume por app" aria-selected="false" tabindex="-1" data-aba="volume"><img class="arte" src="/tema/assets/img/n-volume.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                            <button type="button" role="tab" id="aba-arquivos" aria-controls="painel-arquivos" aria-label="Arquivos" aria-selected="false" tabindex="-1" data-aba="arquivos"><img class="arte" src="/tema/assets/img/n-arquivos.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                            <button type="button" role="tab" id="aba-copiados" aria-controls="painel-copiados" aria-label="Copiados" aria-selected="true" tabindex="0" data-aba="copiados"><img class="arte" src="/tema/assets/img/n-copiados.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                            <button type="button" role="tab" id="aba-lembretes" aria-controls="painel-lembretes" aria-label="Lembretes" aria-selected="false" tabindex="-1" data-aba="lembretes"><img class="arte" src="/tema/assets/img/n-lembretes.png?v=1798394259" alt="" width="16" height="16" draggable="false"></button>
+                                        <span class="notch-nome" data-nome>Copiados</span>
+                </div>
+                <div class="notch-corpo">
+                    <div role="tabpanel" id="painel-musica" aria-labelledby="aba-musica" class="n-musica">
+                        <span class="n-capa"></span>
+                        <div class="n-faixa"><p class="n-forte">Fim de tarde</p><p class="n-leve">Música de exemplo</p><div class="n-tempo"><i></i></div></div>
+                        <button type="button" class="n-tocar" data-tocar aria-pressed="true" aria-label="Tocar ou pausar"><i></i></button>
+                    </div>
+                    <div role="tabpanel" id="painel-notificacoes" aria-labelledby="aba-notificacoes">
+                        <div class="n-aviso"><span class="mini" style="background:#7a62c9"><img class="arte" src="/tema/assets/img/conversa.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><p><b>Ana</b>Chego em 10 minutos</p><time>agora</time></div>
+                        <div class="n-aviso"><span class="mini" style="background:#3f7ccb"><img class="arte" src="/tema/assets/img/arquivos.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><p><b>Backup</b>Cópia da pasta terminada</p><time>5 min</time></div>
+                    </div>
+                    <div role="tabpanel" id="painel-volume" aria-labelledby="aba-volume">
+                                                    <label class="n-volume"><span class="mini" style="background:#26395e"><img class="arte" src="/tema/assets/img/navegador.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span>Navegador</span><input type="range" min="0" max="100" value="70" style="--v:70%"></label>
+                                                    <label class="n-volume"><span class="mini" style="background:#c25592"><img class="arte" src="/tema/assets/img/musica.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span>Música</span><input type="range" min="0" max="100" value="45" style="--v:45%"></label>
+                                                    <label class="n-volume"><span class="mini" style="background:#7a62c9"><img class="arte" src="/tema/assets/img/conversa.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span>Conversa</span><input type="range" min="0" max="100" value="90" style="--v:90%"></label>
+                                            </div>
+                    <div role="tabpanel" id="painel-arquivos" aria-labelledby="aba-arquivos">
+                        <div class="n-arquivos"><span><img class="arte" src="/tema/assets/img/fotos.png?v=1798394259" alt="" width="16" height="16" draggable="false">capa.png</span><span><img class="arte" src="/tema/assets/img/arquivos.png?v=1798394259" alt="" width="16" height="16" draggable="false">contrato</span><span><img class="arte" src="/tema/assets/img/codigo.png?v=1798394259" alt="" width="16" height="16" draggable="false">site.html</span></div>
+                        <p class="n-leve">Solte aqui o que vai usar daqui a pouco.</p>
+                    </div>
+                    <div role="tabpanel" id="painel-copiados" aria-labelledby="aba-copiados">
+                        <div class="n-prints"><button type="button" class="n-print" data-print="C:\Users\voce\Pictures\Screenshots\print-1.png" aria-label="Print 1. Arraste, ou clique para copiar" style="background-image:url(/tema/assets/cenas/sertao.png?v=1798394173)"><span>Arraste</span></button><button type="button" class="n-print" data-print="C:\Users\voce\Pictures\Screenshots\print-2.png" aria-label="Print 2. Arraste, ou clique para copiar" style="background-image:url(/tema/assets/cenas/maresia.png?v=1798394173)"><span>Arraste</span></button><button type="button" class="n-print" data-print="C:\Users\voce\Pictures\Screenshots\print-3.png" aria-label="Print 3. Arraste, ou clique para copiar" style="background-image:url(/tema/assets/cenas/garoa.png?v=1798394173)"><span>Arraste</span></button><button type="button" class="n-print" data-print="C:\Users\voce\Pictures\Screenshots\print-4.png" aria-label="Print 4. Arraste, ou clique para copiar" style="background-image:url(/tema/assets/cenas/vagalumes.png?v=1798394173)"><span>Arraste</span></button></div>
+                        <p class="n-copia">Rua das Flores, 120</p><p class="n-copia">npm run dev</p>
+                    </div>
+                    <div role="tabpanel" id="painel-lembretes" aria-labelledby="aba-lembretes">
+                        <p class="n-forte" data-lembrete>Beber água</p>
+                        <div class="n-tempos"><button type="button" data-min="5">5 min</button><button type="button" data-min="15">15 min</button><button type="button" data-min="30">30 min</button><button type="button" data-min="60">1 hora</button><button type="button" data-min="120">2 horas</button></div>
+                    </div>
+                </div>
+            </div>
+            <div class="janelinha terminal" data-terminal>
+                <div class="janelinha-topo"><span>Terminal</span></div>
+                <pre aria-live="polite"><span class="term-sinal">&gt;</span> <span data-digitado></span><i class="cursor"></i>
+<span class="term-dica" data-dica>solte um print aqui</span></pre>
+            </div>
+        </div>
+    </div>
+</section>
+<section id="barra" class="secao container">
+    <div class="cabeca" data-revelar><h2>A barra do seu jeito</h2><p>Mude as opções e veja na hora. São as mesmas que existem no app.</p></div>    <div class="cena-barra" data-revelar>
+    <div class="tela tela-barra" data-barra data-formato="flutuante" data-icones="pixel" data-altura="grande" data-posicao="centro" data-lado="separado" style="--folga:12px;--anel:2px">
+        <div class="maximizada"><div class="janelinha">
+            <div class="janelinha-topo"><span>Janela maximizada</span></div>
+            <div class="janelinha-corpo"><i></i><i></i><i></i><i></i></div>
+        </div></div>
+        <div class="barra-fila">
+            <div class="barra-apps">
+                <span class="ladrilho iniciar"><i class="marca-janela"></i></span>
+                <span class="ladrilho" style="--c:#3f7ccb"><span class="folha"><img class="arte" src="/tema/assets/img/arquivos.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Arquivos</span></span><span class="ladrilho" style="--c:#26395e"><span class="folha"><img class="arte" src="/tema/assets/img/navegador.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Navegador</span></span><span class="ladrilho" style="--c:#2b3347"><span class="folha"><img class="arte" src="/tema/assets/img/terminal.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Terminal</span></span><span class="ladrilho" style="--c:#34436e"><span class="folha"><img class="arte" src="/tema/assets/img/codigo.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Código</span></span><span class="ladrilho" style="--c:#c25592"><span class="folha"><img class="arte" src="/tema/assets/img/musica.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Música</span></span><span class="ladrilho" style="--c:#7a62c9"><span class="folha"><img class="arte" src="/tema/assets/img/conversa.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Conversa</span></span><span class="ladrilho" style="--c:#66718c"><span class="folha"><img class="arte" src="/tema/assets/img/ajustes.png?v=1798394259" alt="" width="16" height="16" draggable="false"></span><span class="dica">Ajustes</span></span>            </div>
+            <div class="barra-hora"><span data-hora>10:30</span></div>
+        </div>
+    </div>
+    <form class="opcoes" data-opcoes>
+                    <fieldset><legend>Formato</legend><div class="opcoes-fila">
+                <label class="opcao"><input type="radio" name="formato" value="flutuante" checked><span>Flutuante</span></label><label class="opcao"><input type="radio" name="formato" value="inteira" ><span>Inteira</span></label>            </div></fieldset>
+                    <fieldset><legend>Ícones</legend><div class="opcoes-fila">
+                <label class="opcao"><input type="radio" name="icones" value="pixel" checked><span>Pixel art</span></label><label class="opcao"><input type="radio" name="icones" value="branco" ><span>Ladrilho branco</span></label><label class="opcao"><input type="radio" name="icones" value="escuro" ><span>Ladrilho escuro</span></label><label class="opcao"><input type="radio" name="icones" value="tema" ><span>Cor do tema</span></label><label class="opcao"><input type="radio" name="icones" value="originais" ><span>Originais</span></label>            </div></fieldset>
+                    <fieldset><legend>Altura</legend><div class="opcoes-fila">
+                <label class="opcao"><input type="radio" name="altura" value="compacta" ><span>Compacta</span></label><label class="opcao"><input type="radio" name="altura" value="normal" ><span>Normal</span></label><label class="opcao"><input type="radio" name="altura" value="grande" checked><span>Grande</span></label>            </div></fieldset>
+                    <fieldset><legend>Posição dos apps</legend><div class="opcoes-fila">
+                <label class="opcao"><input type="radio" name="posicao" value="centro" checked><span>Centro</span></label><label class="opcao"><input type="radio" name="posicao" value="esquerda" ><span>Esquerda</span></label>            </div></fieldset>
+                    <fieldset><legend>Hora e avisos</legend><div class="opcoes-fila">
+                <label class="opcao"><input type="radio" name="lado" value="separado" checked><span>Separado</span></label><label class="opcao"><input type="radio" name="lado" value="junto" ><span>Junto</span></label><label class="opcao"><input type="radio" name="lado" value="nada" ><span>Sem nada</span></label>            </div></fieldset>
+                <label class="regua"><span>Margem em volta da janela <output>12 px</output></span><input type="range" name="folga" min="0" max="40" value="12" style="--v:30%"></label>
+        <label class="regua"><span>Espessura da borda <output>2 px</output></span><input type="range" name="anel" min="0" max="10" value="2" style="--v:20%"></label>
+    </form>
+    </div>
+</section>
+<section id="widgets" class="secao container" data-visual="pixel">
+    <div class="cabeca-linha">
+        <div class="cabeca" data-revelar><h2>Widgets que combinam com o fundo</h2><p>Valores e notícias desta demonstração são só exemplos.</p></div>        <div class="opcoes-fila" role="radiogroup" aria-label="Visual dos widgets">
+            <label class="opcao"><input type="radio" name="visual" value="pixel" checked><span>Pixel</span></label>
+            <label class="opcao"><input type="radio" name="visual" value="glass"><span>Glass</span></label>
+        </div>
+    </div>
+    <div class="widgets" data-grupo>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:12% 40%"><div class="painel widget w-relogio">
+    <p class="w-hora" data-hora>10:30</p><p class="w-leve" data-data>segunda, 1 jan</p>
+</div>
+</div>
+                <h3>Relógio</h3>
+                <p>Hora grande e a data de hoje.</p>
+            </article>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:88% 70%"><div class="painel widget w-clima">
+    <img class="w-sol" src="/tema/assets/img/w-clima.png?v=1798394259" alt="" width="16" height="16" draggable="false"><div><p class="w-grande">28°</p><p class="w-leve">Sol e nuvens</p></div>
+</div>
+</div>
+                <h3>Clima</h3>
+                <p>Temperatura da cidade que você escolher.</p>
+            </article>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:50% 20%"><div class="painel widget w-uso">
+    <p class="w-linha"><span>CPU</span><span class="w-acento" data-uso="12">12%</span></p><div class="w-barra"><i style="--v:0.12"></i></div><p class="w-linha"><span>RAM</span><span class="w-acento" data-uso="46">46%</span></p><div class="w-barra"><i style="--v:0.46"></i></div></div>
+</div>
+                <h3>Uso do PC</h3>
+                <p>Processador e memória, ao vivo.</p>
+            </article>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:30% 40%"><div class="painel widget w-noticias">
+    <ul><li><span class="w-assunto" style="background:#3c8fb8"><img class="arte" src="/tema/assets/img/t-tempo.png?v=1798394260" alt="" width="16" height="16" draggable="false"></span><span>Chuva fraca no fim da tarde</span></li><li><span class="w-assunto" style="background:#4c9c46"><img class="arte" src="/tema/assets/img/t-esporte.png?v=1798394260" alt="" width="16" height="16" draggable="false"></span><span>Time da casa vence de virada</span></li><li><span class="w-assunto" style="background:#c25592"><img class="arte" src="/tema/assets/img/t-cultura.png?v=1798394260" alt="" width="16" height="16" draggable="false"></span><span>Feira de artesanato abre sábado</span></li></ul>
+</div>
+</div>
+                <h3>Notícias</h3>
+                <p>Gerais, da sua cidade ou por tema. Sem foto, entra um ícone do assunto.</p>
+            </article>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:70% 70%"><div class="painel widget w-financas">
+    <p class="w-linha"><span>Dólar</span><span>R$ 5,00 <i class="w-seta sobe"></i></span></p><p class="w-linha"><span>Euro</span><span>R$ 6,00 <i class="w-seta desce"></i></span></p><p class="w-linha"><span>Bitcoin</span><span>R$ 500 mil <i class="w-seta sobe"></i></span></p></div>
+</div>
+                <h3>Finanças</h3>
+                <p>Três cotações: moedas ou cripto.</p>
+            </article>
+                    <article class="widget-item">
+                <div class="tela widget-tela" style="background-position:12% 20%"><div class="painel widget w-tarefas">
+    <label class="w-tarefa"><input type="checkbox" checked><i></i><span>Pagar a internet</span></label><label class="w-tarefa"><input type="checkbox" ><i></i><span>Regar as plantas</span></label><label class="w-tarefa"><input type="checkbox" ><i></i><span>Ligar para a Ana</span></label></div>
+</div>
+                <h3>Tarefas</h3>
+                <p>Escreva, marque e apague direto na área de trabalho.</p>
+            </article>
+            </div>
+</section>
+<section id="leveza" class="secao container dividida">
+    <div class="cabeca" data-revelar><h2>Feito para PC modesto</h2></div>    <dl class="medidas" data-grupo>
+                    <div class="medida">
+                <dt>Processador em repouso</dt><dd class="medida-valor">0,6%</dd>
+                                    <dd class="medida-barra" aria-hidden="true"><i style="--v:0.24"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i></dd>
+                                <dd class="medida-texto">Medido em um notebook com Core i3 de 5ª geração.</dd>            </div>
+                    <div class="medida">
+                <dt>Memória</dt><dd class="medida-valor">49 MB</dd>
+                                    <dd class="medida-barra" aria-hidden="true"><i style="--v:0.12"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i><i style="--v:0"></i></dd>
+                                <dd class="medida-texto">De um total de 16 GB nesse mesmo notebook.</dd>            </div>
+                    <div class="medida">
+                <dt>Tamanho do programa</dt><dd class="medida-valor">1,5 MB</dd>
+                                <dd class="medida-texto">Um arquivo só, feito em Rust.</dd>            </div>
+            </dl>
+</section>
+<section id="faq" class="secao container dividida">
+    <div class="cabeca" data-revelar><h2>Dúvidas</h2></div>    <div class="faq" data-revelar>
+                    <details>
+                <summary>Funciona em qual Windows?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>No Windows 11. No Windows 10 ainda não foi testado.</p>
+            </details>
+                    <details>
+                <summary>O Windows avisou que não reconhece o programa. E agora?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>O MyWin ainda não tem assinatura digital, por isso o aviso aparece. O código é aberto no GitHub, e a página de cada versão traz o SHA-256 para você conferir se o arquivo é o original.</p>
+            </details>
+                    <details>
+                <summary>Dá para voltar ao Windows de antes?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>Dá. Ao fechar o MyWin, a barra e o wallpaper do Windows voltam. Você também pode desligar só a barra, só a notch ou só o wallpaper.</p>
+            </details>
+                    <details>
+                <summary>O wallpaper animado gasta bateria?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>Fora da tomada, a animação cai para 5 quadros por segundo. Você também pode deixar o desenho parado.</p>
+            </details>
+                    <details>
+                <summary>O MyWin precisa de internet?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>Só para clima, notícias e cotações. Temas, barra, notch e tarefas funcionam sem conexão.</p>
+            </details>
+                    <details>
+                <summary>Os textos e prints copiados saem do meu PC?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>Não. A lista de copiados fica só na memória e some quando o app fecha.</p>
+            </details>
+                    <details>
+                <summary>Posso criar o meu próprio tema?<svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></summary>
+                <p>Você escolhe um dos temas, muda as cores, a opacidade e as bordas, e salva como seu estilo.</p>
+            </details>
+            </div>
+</section>
+<section id="baixar" class="final">
+    <div class="container" data-revelar>
+        <h2 class="contorno">Deixe o Windows com a sua cara</h2>
+        <div class="painel mesa-painel">
+            <p>Grátis e de código aberto, para o Windows 11. Ao fechar o MyWin, a barra e o wallpaper de antes voltam.</p>            <a class="botao botao-primario" href="https://github.com/erickn-dev/mywin/releases/latest/download/MyWin.exe">Baixar para Windows</a>
+                    </div>
+    </div>
+</section>
+</main>
+<footer class="rodape">
+    <div class="container">
+        <div class="rodape-grade">
+            <div class="rodape-marca">
+                <a class="marca" href="/">MyWin</a>
+                <p>Um visual novo para o Windows: wallpaper em pixel art, barra, widgets e uma notch que abre no que você precisa.</p>            </div>
+                            <div class="rodape-col">
+                    <h2>O MyWin</h2>
+                    <a href="#notch">Notch</a><a href="#barra">Barra</a><a href="#widgets">Widgets</a>                </div>
+                            <div class="rodape-col">
+                    <h2>Saiba mais</h2>
+                    <a href="#leveza">Leveza</a><a href="#faq">Dúvidas</a><a href="#baixar">Baixar</a><a href="https://github.com/erickn-dev/mywin">Código no GitHub</a>                </div>
+                                            </div>
+        <div class="rodape-base">
+            <span>© 2026 MyWin</span>
+                    </div>
+    </div>
+</footer>
+<script src="/tema/assets/vendor/gsap.min.js?v=1798393835" defer></script>
+<script src="/tema/assets/vendor/ScrollTrigger.min.js?v=1798393835" defer></script>
+<script src="/tema/assets/vendor/lenis.min.js?v=1798393835" defer></script>
+<script src="/tema/assets/vendor/motion.min.js?v=1798393835" defer></script>
+<script src="/tema/assets/js/animacoes.js?v=1798393835" defer></script>
+<script src="/tema/assets/js/mywin.js?v=1798394514" defer></script>
+</body>
+</html>
