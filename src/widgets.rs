@@ -36,8 +36,11 @@ impl Look {
 
 pub const COUNT: usize = 11;
 pub const NAMES: [&str; COUNT] = ["Relógio", "Clima", "Uso do PC", "Notícias", "Finanças", "Tarefas", "Jogos", "Agenda", "Foco", "Notas", "Baterias"];
+/// Alturas do clima simples e do completo; `WX_H` é a de agora, que passa pelas do meio enquanto ele abre ou fecha.
+pub const WX: [i32; 2] = [55, 100];
+pub static WX_H: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(100);
 /// Tamanho de cada widget, em unidades.
-pub fn dims(kind: usize) -> (i32, i32) { match kind { 3 => (184, 104), 5 => (120, 94), 6 => (184, 96), 7 => (120, 106), 9 => (120, 94), _ => (W, H) } }
+pub fn dims(kind: usize) -> (i32, i32) { match kind { 1 => (120, WX_H.load(std::sync::atomic::Ordering::Relaxed)), 3 => (184, 104), 5 => (120, 94), 6 => (184, 96), 7 => (120, 106), 9 => (120, 94), _ => (W, H) } }
 pub const NEWS: usize = 3;
 pub const TASKS: usize = 4;
 pub const GAMES: usize = 4;
@@ -49,6 +52,8 @@ pub enum Spot { Head, Item(usize), Del(usize), Add }
 /// O que está no ponto (x, y), em unidades; `n` é quantas linhas estão visíveis.
 pub fn spot(kind: usize, x: i32, y: i32, n: usize) -> Option<Spot> {
     match kind {
+        1 if y >= 59 => Some(Spot::Item(((x - 9) / 17).clamp(0, 5) as usize)),
+        1 => Some(Spot::Head),
         3 if y < 19 => Some(Spot::Head),
         3 => Some((y - 19) / 28).filter(|i| (*i as usize) < n).map(|i| Spot::Item(i as usize)),
         4 => Some(((y - 7) / 13).clamp(0, 2)).map(|i| Spot::Item(i as usize)),
@@ -69,7 +74,7 @@ pub const W: i32 = 120;
 pub const H: i32 = 52;
 
 pub struct Now { pub hour: u16, pub min: u16, pub day: u16, pub month: u16, pub dow: u16 }
-pub struct Data<'a> { pub news: Option<&'a [News]>, pub from: usize, pub photos: &'a std::collections::HashMap<String, std::sync::Arc<Vec<u32>>>, pub topic: usize, pub unix: u64, pub rates: &'a [Option<Rate>], pub coins: [u8; 3], pub tasks: &'a [(bool, String)], pub task_from: usize, pub games: Option<&'a [Game]>, pub games_from: usize, /** jogo que acabou de ser clicado */ pub going: &'a str, pub hover: Option<Spot>, pub now: Now, pub weather: Option<&'a Weather>, pub city: &'a str, pub stats: Stats, pub daily: &'a crate::daily::Daily, pub reminders: &'a [(u64, String)], pub stickies: &'a [String], /** bateria do próprio PC */ pub pc: Option<u8> }
+pub struct Data<'a> { /** relógio das animações, em segundos */ pub t: f32, pub news: Option<&'a [News]>, pub from: usize, pub photos: &'a std::collections::HashMap<String, std::sync::Arc<Vec<u32>>>, pub topic: usize, pub unix: u64, pub rates: &'a [Option<Rate>], pub coins: [u8; 3], pub tasks: &'a [(bool, String)], pub task_from: usize, pub games: Option<&'a [Game]>, pub games_from: usize, /** jogo que acabou de ser clicado */ pub going: &'a str, pub hover: Option<Spot>, pub now: Now, pub weather: Option<&'a Weather>, pub city: &'a str, pub stats: Stats, pub daily: &'a crate::daily::Daily, pub reminders: &'a [(u64, String)], pub stickies: &'a [String], /** bateria do próprio PC */ pub pc: Option<u8> }
 /// Pedaço do wallpaper que fica atrás do widget: (cena, x, y, pixels de tela por pixel de cena).
 pub type Backdrop<'a> = Option<(&'a Img, f32, f32, f32)>;
 
@@ -79,8 +84,10 @@ pub fn first3(s: &str) -> String { s.chars().take(3).collect() }
 
 enum Shape { Disc(f32, f32, f32, u32), Rect(f32, f32, f32, f32, u32), Crescent(f32, f32, f32, u32) }
 
-fn icon(code: i32, day: bool) -> Vec<Shape> {
+/// Com o tempo `t` andando, a chuva cai e o raio pisca.
+fn icon(code: i32, day: bool, t: f32) -> Vec<Shape> {
     use Shape::*;
+    let falls = |v: &mut Vec<Shape>, speed: f32, h: f32, c: u32| for (i, x) in [4., 8., 12., 6., 10.].into_iter().enumerate() { v.push(Rect(x, 11.0 + ([1.0, 2.0, 1.0, 3.5, 3.5][i] + t * speed) % 4.5, 1., h, c)) };
     let mut v = vec![];
     let sun = |v: &mut Vec<Shape>, x: f32, y: f32, r: f32| {
         if !day { v.push(Crescent(x, y, r + 1.0, 0xF4EFC6)); return }
@@ -99,9 +106,9 @@ fn icon(code: i32, day: bool) -> Vec<Shape> {
         0 => sun(&mut v, 8., 8., 4.),
         1 | 2 => { sun(&mut v, 10.5, 5.5, 3.); cloud(&mut v, 8., 0xF2F6FF, 0xB9C6E2) }
         45 | 48 => for (i, x) in [(0, 2.), (1, 4.), (2, 1.), (3, 3.)] { v.push(Rect(x, 3. + i as f32 * 3., 11., 1.6, 0xC6D0E0)) },
-        51..=67 | 80..=82 => { cloud(&mut v, 4.5, 0xD5DEF0, 0x93A3C6); for (x, y) in [(4., 12.), (8., 13.), (12., 12.), (6., 14.5), (10., 14.5)] { v.push(Rect(x, y, 1., 1.6, 0x6FB8FF)) } }
-        71..=77 | 85 | 86 => { cloud(&mut v, 4.5, 0xF2F6FF, 0xB4C2DE); for (x, y) in [(4., 12.), (8., 13.), (12., 12.), (6., 14.5), (10., 14.5)] { v.push(Rect(x, y, 1., 1., 0xFFFFFF)) } }
-        95..=99 => { cloud(&mut v, 4.5, 0xA9B2CC, 0x6C7698); v.extend([Rect(8., 10.5, 2., 2., 0xFFE066), Rect(7., 12., 2., 1.5, 0xFFE066), Rect(7., 13.5, 1., 2., 0xFFE066)]) }
+        51..=67 | 80..=82 => { cloud(&mut v, 4.5, 0xD5DEF0, 0x93A3C6); falls(&mut v, 7.0, 1.6, 0x6FB8FF) }
+        71..=77 | 85 | 86 => { cloud(&mut v, 4.5, 0xF2F6FF, 0xB4C2DE); falls(&mut v, 2.0, 1.0, 0xFFFFFF) }
+        95..=99 => { cloud(&mut v, 4.5, 0xA9B2CC, 0x6C7698); falls(&mut v, 7.0, 1.6, 0x6FB8FF); if t % 2.6 < 2.0 { v.extend([Rect(8., 10.5, 2., 2., 0xFFE066), Rect(7., 12., 2., 1.5, 0xFFE066), Rect(7., 13.5, 1., 2., 0xFFE066)]) } }
         _ => cloud(&mut v, 6., 0xE4EAF6, 0xA5B2CE),
     }
     v
@@ -342,27 +349,58 @@ pub fn render(kind: usize, u: i32, t: &Look, d: &Data, bd: Backdrop) -> Canvas {
         (1, _) => {
             let Some(w) = d.weather else {
                 let (a, b) = if d.city.is_empty() { ("Sem cidade", "Clique aqui") } else { (d.city, "Buscando...") };
-                draw_icon(c, &icon(2, true), 8 * u, 10 * u, 32 * u, !glass);
-                if glass { c.text(a, 46 * u, 13 * u, 9 * u, 600, t.text, 1.0, 0); c.text(b, 46 * u, 26 * u, 7 * u, 400, t.text, 0.75, 0); }
-                else { c.pixel_text(&a.chars().take(11).collect::<String>(), 46 * u, 16 * u, u, t.text); c.pixel_text(b, 46 * u, 29 * u, u, accent) }
+                let y = (gh - 34) / 2;
+                draw_icon(c, &icon(2, true, 0.0), 8 * u, y * u, 32 * u, !glass);
+                if glass { c.text(a, 46 * u, (y + 3) * u, 9 * u, 600, t.text, 1.0, 0); c.text(b, 46 * u, (y + 16) * u, 7 * u, 400, t.text, 0.75, 0); }
+                else { c.pixel_text(&a.chars().take(11).collect::<String>(), 46 * u, (y + 6) * u, u, t.text); c.pixel_text(b, 46 * u, (y + 19) * u, u, accent) }
                 return cv;
             };
-            draw_icon(c, &icon(w.code, w.day), 8 * u, 10 * u, 32 * u, !glass);
-            let sun = format!("{}-{}", w.rise, w.set);
-            if glass {
-                let tw = c.text(&format!("{}°", w.temp), 46 * u, 2 * u, 19 * u, 600, t.text, 1.0, 0);
-                c.text(&format!("{}° / {}°", w.max, w.min), 48 * u + tw, 14 * u, 6 * u, 400, t.text, 0.75, 0);
-                let city: String = d.city.chars().take(18).collect();
-                c.text(&city, 46 * u, 26 * u, 7 * u, 600, t.text, 0.95, 0);
-                c.text(&format!("{} · sol {}", describe(w.code), w.set), 46 * u, 36 * u, 6 * u, 400, t.text, 0.72, 0);
+            const RAIN: u32 = 0x6FB8FF;
+            draw_icon(c, &icon(w.code, w.day, d.t), 8 * u, 6 * u, 32 * u, !glass);
+            let small = 11 * u / 2;
+            let temp = format!("{}°", w.temp);
+            let x = if glass {
+                c.text(&crate::notch::fit(d.city, 13 * u / 2, 600, 64 * u), 46 * u, 4 * u, 13 * u / 2, 600, t.text, 0.8, 0);
+                46 * u + c.text(&temp, 46 * u, 9 * u, 17 * u, 600, t.text, 1.0, 0) + 4 * u
             } else {
-                c.pixel_text(&d.city.chars().take(11).collect::<String>(), 46 * u, 8 * u, u, soft);
-                let s = format!("{}°", w.temp);
-                c.pixel_text(&s, 46 * u, 19 * u, 2 * u, t.text);
-                let x = 46 + font::width(&s) * 2 + 3;
-                if x + 24 < W { c.pixel_text(&w.max.to_string(), x * u, 18 * u, u, accent); c.pixel_text(&w.min.to_string(), x * u, 27 * u, u, soft) }
-                c.pixel_text(&sun, 46 * u, 38 * u, u, accent);
+                // nome comprido não cabe na letra grande: usa a menor em vez de cortar
+                if d.city.chars().count() <= 11 { c.pixel_text(d.city, 46 * u, 7 * u, u, soft) } else { c.text(&crate::notch::fit(d.city, 13 * u / 2, 600, 66 * u), 46 * u, 6 * u, 13 * u / 2, 600, soft, 1.0, 0); }
+                c.pixel_text(&temp, 46 * u, 17 * u, 2 * u, t.text);
+                (46 + font::width(&temp) * 2 + 4) * u
+            };
+            // máxima e mínima com setinhas
+            for (i, (v, col)) in [(w.max, accent), (w.min, RAIN)].into_iter().enumerate() {
+                let y = 16 + i as i32 * 8;
+                for j in 0..3 { let q = if i == 0 { j * 2 + 1 } else { 5 - j * 2 }; c.rect(x + (2 - q / 2) * u, (y + 3 + j) * u, q * u, u, col, 1.0) }
+                c.text(&format!("{v}°"), x + 8 * u, y * u, 6 * u, 600, t.text, 0.85, 0);
             }
+            c.text(&crate::notch::fit(describe(w.code), 6 * u, 600, 66 * u), 46 * u, 32 * u, 6 * u, 600, t.text, 0.9, 0);
+            let steps = w.steps(d.unix);
+            let on = match d.hover { Some(Spot::Item(i)) if i < steps.len() => Some(i), _ => None };
+            // a frase conta o que vem; com o mouse numa hora, conta aquela hora
+            let (say, rainy) = match on { Some(i) => { let q = steps[i]; (format!("{}h: {} · chuva {}%", q.h, describe(q.code).to_lowercase(), q.rain), q.rain >= 50) } None => w.outlook(d.unix) };
+            let col = if rainy { RAIN } else { accent };
+            c.glyph(12.0 * u as f32, 46.0 * u as f32, 9.0 * u as f32, col, 1.0, |a, b| if rainy { let r = (a - 12.0).hypot(b - 15.0); r < 6.5 || (b > 2.0 && b < 13.0 && (a - 12.0).abs() < (b - 2.0) * 0.5) } else { let r = (a - 12.0).hypot(b - 12.0); r < 5.5 || (r > 7.5 && r < 10.5 && ((a - 12.0).abs() < 1.3 || (b - 12.0).abs() < 1.3)) });
+            c.text(&crate::notch::fit(&say, 6 * u, 600, 92 * u), 19 * u, 42 * u, 6 * u, 600, col, 1.0, 0);
+            // daqui para baixo só aparece o que já couber na altura; a borda de baixo fica por cima
+            if gh <= WX[0] { return cv }
+            let cut = ((gh - 3) * u * c.w) as usize;
+            let tail = c.px[cut..].to_vec();
+            let s = if d.hover == Some(Spot::Head) { format!("Sol das {} às {}", w.rise, w.set) } else { format!("Sensação {}° · {}% umid. · {} km/h", w.feels, w.humid, w.wind) };
+            c.text(&crate::notch::fit(&s, small, 400, 102 * u), 9 * u, 50 * u, small, 400, t.text, 0.72, 0);
+            for (i, q) in steps.iter().enumerate() {
+                let x = 9 + i as i32 * 17;
+                if on == Some(i) { line(c, u, glass, x, 60, 17, 36, t.text, 0.14) }
+                let mid = |c: &mut Canvas, s: &str, y: i32, w: i32, col: u32, a: f32| { let tw = Canvas::measure(s, small, w); c.text(s, x * u + (17 * u - tw) / 2, y * u, small, w, col, a, 0); };
+                mid(c, &if i == 0 { "Já".to_string() } else { format!("{}h", q.h) }, 60, 400, if i == 0 { accent } else { t.text }, if i == 0 { 1.0 } else { 0.7 });
+                draw_icon(c, &icon(q.code, q.day, d.t + i as f32 * 0.4), x * u + u / 2, 67 * u, 16 * u, !glass);
+                mid(c, &format!("{}°", q.temp), 83, 600, t.text, 1.0);
+                // chance de chuva
+                line(c, u, glass, x + 2, 92, 13, 2, t.text, 0.14);
+                let n = (13 * u * q.rain.clamp(0, 100) + 50) / 100;
+                if n > 0 { c.rect((x + 2) * u, 92 * u, n, 2 * u, RAIN, 1.0) }
+            }
+            c.px[cut..].copy_from_slice(&tail);
         }
         (3, _) => {
             head(c, u, t, TOPICS[d.topic.min(6)], "trocar tema", gw, d.hover == Some(Spot::Head));
@@ -569,6 +607,27 @@ pub fn render(kind: usize, u: i32, t: &Look, d: &Data, bd: Backdrop) -> Canvas {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// Amostra do clima: cargo test amostra_clima -- --ignored
+    #[test]
+    #[ignore]
+    fn amostra_clima() {
+        use crate::weather::tests::day;
+        let a = day(1, &[(5, 1), (10, 1), (25, 2), (60, 51), (75, 63), (70, 61), (40, 51), (20, 2), (5, 1), (0, 0), (0, 0), (0, 0)]);
+        let b = day(95, &[(90, 95), (90, 95), (80, 65), (70, 63), (60, 61), (30, 3), (20, 3), (20, 2), (5, 1), (0, 0), (0, 0), (0, 0)]);
+        for (g, glass) in [false, true].into_iter().enumerate() {
+            let k = Look { glass, ..crate::config::Config::default().look() };
+            let mut all = Canvas::new(1250, 216);
+            for (n, (w, hover, h)) in [(Some(&a), None, 52), (Some(&b), Some(Spot::Head), 52), (Some(&b), Some(Spot::Item(1)), 78), (Some(&a), Some(Spot::Item(1)), 100), (None, None, 52)].into_iter().enumerate() {
+                WX_H.store(h, std::sync::atomic::Ordering::Relaxed);
+                let d = Data { t: 0.3, news: None, from: 0, photos: &Default::default(), topic: 0, unix: 7300, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: None, games_from: 0, going: "", hover, now: Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: w, city: "Cidade Exemplo", stats: Default::default(), daily: &Default::default(), reminders: &[], stickies: &[], pc: None };
+                let at = std::time::Instant::now();
+                let c = render(1, 2, &k, &d, None);
+                println!("clima {g} {n}: {:?}", at.elapsed());
+                for j in 0..c.h { for i in 0..c.w { all.px[((j + 4) * all.w + 4 + n as i32 * 248 + i) as usize] = c.px[(j * c.w + i) as usize] } }
+            }
+            crate::canvas::dump(&all, &format!("mywin-clima{g}"));
+        }
+    }
     /// Amostra dos widgets do dia a dia: cargo test amostra_dia -- --ignored
     #[test]
     #[ignore]
@@ -584,7 +643,7 @@ mod tests {
             let mut all = Canvas::new(1000, 230);
             let mut x = 4;
             for (kind, hover) in [(7, Some(Spot::Item(33))), (8, None), (9, Some(Spot::Item(1))), (10, None)] {
-                let d = Data { news: None, from: 0, photos: &Default::default(), topic: 0, unix: now, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: None, games_from: 0, going: "", hover, now: Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &daily, reminders: &rem, stickies: &st, pc: Some(84) };
+                let d = Data { t: 0.0, news: None, from: 0, photos: &Default::default(), topic: 0, unix: now, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: None, games_from: 0, going: "", hover, now: Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &daily, reminders: &rem, stickies: &st, pc: Some(84) };
                 let c = render(kind, 2, &k, &d, None);
                 for j in 0..c.h { for i in 0..c.w { all.px[((j + 4) * all.w + x + i) as usize] = c.px[(j * c.w + i) as usize] } }
                 x += c.w + 8;

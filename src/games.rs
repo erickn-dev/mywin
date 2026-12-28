@@ -291,7 +291,7 @@ mod tests {
         for g in &mut v { g.pic = picture(&g.art).map(Arc::new) }
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         for from in [0usize, 4, 8] {
-            let d = crate::widgets::Data { news: None, from: 0, photos: &Default::default(), topic: 0, unix: now, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: Some(&v), games_from: from, going: "", hover: None, now: crate::widgets::Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &Default::default(), reminders: &[], stickies: &[], pc: None };
+            let d = crate::widgets::Data { t: 0.0, news: None, from: 0, photos: &Default::default(), topic: 0, unix: now, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: Some(&v), games_from: from, going: "", hover: None, now: crate::widgets::Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &Default::default(), reminders: &[], stickies: &[], pc: None };
             let c = crate::widgets::render(6, 2, &crate::config::Config::default().look(), &d, None);
             let mut f = b"BM".to_vec();
             for q in [c.px.len() as u32 * 4 + 54, 0, 54, 40, c.w as u32, (-c.h) as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend_from_slice(&q.to_le_bytes()) }

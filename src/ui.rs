@@ -74,7 +74,7 @@ impl Panel {
     /// Como `boxy`, com posição fracionária para movimento macio.
     fn boxf(&mut self, r: [f32; 4], rad: f32, c: u32, a: f32) {
         let k = self.dpi as f32 / 96.0;
-        self.cv.round(r[0] * k, r[1] * k, r[2] * k, r[3] * k, rad * k, |_, _| (c, a));
+        self.cv.solid(r[0] * k, r[1] * k, r[2] * k, r[3] * k, rad * k, c, a);
     }
     fn knob(&mut self, x: i32, y: i32, a: Act, on: bool) {
         let v = self.val(1, a, flag(on), 15.0);
@@ -96,7 +96,7 @@ impl Panel {
     fn boxy(&mut self, r: R, rad: i32, c: u32, a: f32) {
         let q = r.map(|v| self.d(v) as f32);
         let rad = self.d(rad) as f32;
-        self.cv.round(q[0], q[1], q[2], q[3], rad, |_, _| (c, a));
+        self.cv.solid(q[0], q[1], q[2], q[3], rad, c, a);
     }
     fn button(&mut self, r: R, s: &str, a: Act, strong: bool) {
         let on = self.hit(r, a);
@@ -203,9 +203,11 @@ impl Panel {
         if self.enter < 1.0 {
             let (x0, w, h) = (self.d(177) as usize, self.cv.w as usize, self.cv.h as usize);
             let off = ((1.0 - self.enter) * self.d(22) as f32) as usize;
+            let t = (self.enter * 256.0) as u32;
+            let part = |c: u32| ((((bg & 0xFF00FF) * (256 - t) + (c & 0xFF00FF) * t) >> 8) & 0xFF00FF) | ((((bg & 0xFF00) * (256 - t) + (c & 0xFF00) * t) >> 8) & 0xFF00) | 0xFF00_0000;
             for y in (0..h).rev() {
                 let (row, src) = (y * w, y.checked_sub(off).map(|s| s * w));
-                for x in x0..w { let c = src.map_or(bg, |s| self.cv.px[s + x]); self.cv.px[row + x] = mix(bg, c, self.enter) }
+                for x in x0..w { let c = src.map_or(bg, |s| self.cv.px[s + x]); self.cv.px[row + x] = part(c) }
             }
         }
     }
@@ -274,8 +276,15 @@ impl Panel {
         let hue = [X + 204, 424, 220, 20];
         let (q, z) = (sv.map(|v| self.d(v)), hue.map(|v| self.d(v)));
         let (h, sa, v) = self.hsv;
-        self.cv.round(q[0] as f32, q[1] as f32, q[2] as f32, q[3] as f32, self.d(8) as f32, |x, y| (hsv(h, (x - q[0]) as f32 / q[2] as f32, 1.0 - (y - q[1]) as f32 / q[3] as f32), 1.0));
-        self.cv.round(z[0] as f32, z[1] as f32, z[2] as f32, z[3] as f32, self.d(8) as f32, |x, _| (hsv((x - z[0]) as f32 / z[2] as f32, 1.0, 1.0), 1.0));
+        // com o matiz fixo, só saturação e brilho mudam de um pixel para o outro
+        let tint = [5.0f32, 3.0, 1.0].map(|n| { let k = (n + h * 6.0) % 6.0; k.min(4.0 - k).clamp(0.0, 1.0) });
+        let band: Vec<u32> = (0..=z[2]).map(|x| hsv(x as f32 / z[2] as f32, 1.0, 1.0)).collect();
+        self.cv.round(q[0] as f32, q[1] as f32, q[2] as f32, q[3] as f32, self.d(8) as f32, |x, y| {
+            let (s, v) = ((x - q[0]) as f32 / q[2] as f32, 1.0 - (y - q[1]) as f32 / q[3] as f32);
+            let f = |k: f32| ((v - v * s * k) * 255.0 + 0.5) as u32;
+            (f(tint[0]) << 16 | f(tint[1]) << 8 | f(tint[2]), 1.0)
+        });
+        self.cv.round(z[0] as f32, z[1] as f32, z[2] as f32, z[3] as f32, self.d(8) as f32, |x, _| (band[(x - z[0]).clamp(0, z[2]) as usize], 1.0));
         self.hit(sv, Act::Sv);
         self.hit(hue, Act::Hue);
         let (cx, cy) = (sv[0] + (sa * 220.0) as i32, sv[1] + ((1.0 - v) * 142.0) as i32);
@@ -307,6 +316,7 @@ impl Panel {
 
     fn widgets(&mut self, cfg: &Config) {
         for (i, n) in NAMES.iter().enumerate() { self.half(X + (i as i32 % 4) * 172, 60 + (i as i32 / 4) * 50, 164, n, Act::Cmd(300 + i), cfg.widgets[i]) }
+        self.half(X + 3 * 172, 60 + 2 * 50, 164, "Clima simples", Act::Cmd(413), cfg.wx_simple);
         self.label(X, 216, "TAMANHO");
         self.seg(X, 236, 100, &[("Mini", Act::Cmd(601), cfg.size == 1), ("Normal", Act::Cmd(602), cfg.size == 2), ("Grande", Act::Cmd(603), cfg.size == 3), ("Gigante", Act::Cmd(604), cfg.size == 4)]);
         self.toggle(292, "Alinhar ao arrastar", "Os widgets grudam nas margens e uns nos outros", Act::Cmd(402), cfg.snap);
@@ -466,3 +476,34 @@ impl Panel {
 }
 
 fn lum(c: u32) -> f32 { ((c >> 16 & 255) as f32 * 0.30 + (c >> 8 & 255) as f32 * 0.59 + (c & 255) as f32 * 0.11) / 255.0 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Tempo para desenhar cada página: cargo test tempo_do_painel -- --ignored --nocapture (com otimização)
+    #[test]
+    #[ignore]
+    fn tempo_do_painel() {
+        let c = Config::default();
+        let mut p = Panel::new(std::ptr::null_mut(), 96, c.look());
+        p.enter = 1.0;
+        let d = Data { t: 0.0, news: None, from: 0, photos: &Default::default(), topic: 0, unix: 0, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: None, games_from: 0, going: "", hover: None, now: widgets::Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &Default::default(), reminders: &[], stickies: &[], pc: None };
+        for i in 0..PAGES.len() {
+            p.page = i;
+            p.paint(&c, &d, &mut HashMap::new(), false, c.look());
+            let best = (0..40).map(|_| { let t = std::time::Instant::now(); p.paint(&c, &d, &mut HashMap::new(), false, c.look()); t.elapsed().as_secs_f64() * 1000.0 }).fold(f64::MAX, f64::min);
+            println!("{:8} {:.2} ms  soma {:x}", PAGES[i], best, p.cv.px.iter().fold(7u64, |a, &v| a.wrapping_mul(31).wrapping_add(v as u64)));
+            crate::canvas::dump(&p.cv, &format!("mywin-painel{i}"));
+        }
+        let mut best = |n: &str, f: &mut dyn FnMut(&mut Panel)| { let b = (0..40).map(|_| { let t = std::time::Instant::now(); f(&mut p); t.elapsed().as_secs_f64() * 1000.0 }).fold(f64::MAX, f64::min); println!("  {n}: {b:.2} ms") };
+        best("fundo", &mut |p| p.cv.px.fill(0xFF112233));
+        best("lateral", &mut |p| p.boxy([0, 0, 176, H], 0, 0, 0.22));
+        best("caixa 680x46", &mut |p| p.boxy([X, 100, 680, 46], 10, 0xFFFFFF, 0.05));
+        best("texto", &mut |p| { p.text(X, 100, 14, 600, "Alinhar ao arrastar", TXT, 1.0); });
+        best("texto apagado", &mut |p| { p.text(X, 100, 12, 400, "Os widgets grudam nas margens e uns nos outros", TXT, 0.6); });
+        best("medida", &mut |_| { Canvas::measure("Alinhar ao arrastar", 14, 600); });
+        best("botao", &mut |p| p.knob(X, 100, Act::Cmd(402), true));
+        best("letreiro", &mut |p| p.cv.pixel_text("MYWIN", 20, 20, 3, 0xFFFFFF));
+        best("widget", &mut |p| { widgets::render(2, 2, &p.look, &d, Some((&p.thumbs[0], 10.0, 10.0, 3.0))); });
+    }
+}

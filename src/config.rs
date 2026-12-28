@@ -68,6 +68,10 @@ pub struct Config {
     /// bichinho também com janela maximizada
     pub pet_over: bool,
     pub rec_sound: bool,
+    /// já abriu espaço para o clima com previsão
+    pub tall_wx: bool,
+    /// clima só com o tempo de agora
+    pub wx_simple: bool,
     /// quantas vezes cada coisa foi aberta por ele
     pub uses: std::collections::HashMap<String, u32>,
     /// última versão nova já anunciada
@@ -98,7 +102,7 @@ impl Default for Config {
         Config {
             theme: 0, glass: false, wallpaper: true, still: false, notch_style: 0, notch_dark: true, notch_size: 1, notch_line: true, notch_notes: true, notch_music: true, fps: 12, size: 2, opacity: 85, radius: 10, line: 1, colors: [None; 4], styles: vec![],
             widgets: std::array::from_fn(|i| i < 3), pos: [None; COUNT], topic: 0, coins: [0, 1, 2], tasks: vec![], snap: true, lock: false, battery: true, city: String::new(), lat: 0.0, lon: 0.0,
-            bar: true, bar_float: false, bar_left: false, bar_icons: 0, bar_clock: true, bar_status: true, bar_size: 2, gap: 12, anim: true, game_mode: true, updates: true, finder: true, stickies: vec![], pinned: vec![], focus_len: 25, layouts: vec![], pet: 0, pet_over: true, rec_sound: true, uses: Default::default(), told: String::new(), side: 1, ring: 2, ring_color: 0, outline: false, notch: true, clip: false, shelf: vec![], smart: true, habits: Default::default(), reminders: vec![], pins: None, seen: vec![],
+            bar: true, bar_float: false, bar_left: false, bar_icons: 0, bar_clock: true, bar_status: true, bar_size: 2, gap: 12, anim: true, game_mode: true, updates: true, finder: true, stickies: vec![], pinned: vec![], focus_len: 25, layouts: vec![], pet: 0, pet_over: true, rec_sound: true, tall_wx: true, wx_simple: false, uses: Default::default(), told: String::new(), side: 1, ring: 2, ring_color: 0, outline: false, notch: true, clip: false, shelf: vec![], smart: true, habits: Default::default(), reminders: vec![], pins: None, seen: vec![],
         }
     }
 }
@@ -179,6 +183,8 @@ impl Config {
         c.pet = n("pet", 0).min(3) as u8;
         c.pet_over = b("pet_over", true);
         c.rec_sound = b("rec_sound", true);
+        c.tall_wx = b("tall_wx", false);
+        c.wx_simple = b("wx_simple", false);
         c.layouts = v["layouts"].as_array().into_iter().flatten().filter_map(|l| Some(crate::arrange::Layout { name: l["name"].as_str()?.to_string(), slots: l["slots"].as_array()?.iter().filter_map(|s| {
             let r = |i: usize| s["rect"][i].as_i64().map(|v| v as i32);
             Some(crate::arrange::Slot { key: s["key"].as_str()?.to_string(), path: s["path"].as_str()?.to_string(), rect: [r(0)?, r(1)?, r(2)?, r(3)?], max: s["max"].as_bool()? })
@@ -225,7 +231,7 @@ impl Config {
             "opacity": self.opacity, "radius": self.radius, "line": self.line, "colors": self.colors, "styles": styles,
             "widgets": self.widgets, "topic": self.topic, "coins": self.coins, "tasks": self.tasks, "pos": pos, "snap": self.snap, "lock": self.lock, "battery": self.battery,
             "city": self.city, "lat": self.lat, "lon": self.lon, "bar": self.bar, "bar_float": self.bar_float,
-            "bar_left": self.bar_left, "bar_icons": self.bar_icons, "dock_clock": self.bar_clock, "dock_status": self.bar_status, "bar_size": self.bar_size, "gap": self.gap, "anim": self.anim, "game_mode": self.game_mode, "updates": self.updates, "finder": self.finder, "stickies": self.stickies, "pinned": self.pinned, "focus_len": self.focus_len, "pet": self.pet, "pet_over": self.pet_over, "rec_sound": self.rec_sound, "layouts": layouts, "uses": self.uses, "told": self.told, "side": self.side, "ring": self.ring, "ring_color": self.ring_color, "outline": self.outline, "notch": self.notch, "clip": self.clip, "smart": self.smart, "habits": self.habits, "shelf": self.shelf, "reminders": self.reminders, "pins": pins, "seen": self.seen
+            "bar_left": self.bar_left, "bar_icons": self.bar_icons, "dock_clock": self.bar_clock, "dock_status": self.bar_status, "bar_size": self.bar_size, "gap": self.gap, "anim": self.anim, "game_mode": self.game_mode, "updates": self.updates, "finder": self.finder, "stickies": self.stickies, "pinned": self.pinned, "focus_len": self.focus_len, "pet": self.pet, "pet_over": self.pet_over, "rec_sound": self.rec_sound, "tall_wx": self.tall_wx, "wx_simple": self.wx_simple, "layouts": layouts, "uses": self.uses, "told": self.told, "side": self.side, "ring": self.ring, "ring_color": self.ring_color, "outline": self.outline, "notch": self.notch, "clip": self.clip, "smart": self.smart, "habits": self.habits, "shelf": self.shelf, "reminders": self.reminders, "pins": pins, "seen": self.seen
         });
         let p = path();
         let _ = std::fs::create_dir_all(p.parent().unwrap());

@@ -9,28 +9,66 @@ pub struct Canvas { pub w: i32, pub h: i32, pub px: Vec<u32> }
 
 pub fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
 
+/// Pinta `rgb` com alfa 0 a 255 por cima do pixel.
+#[inline(always)]
+fn blend(p: &mut u32, rgb: u32, a: u32) {
+    // dois canais por vez; (v + 1 + v/256) / 256 é a divisão exata por 255 nessa faixa, sem estourar os 16 bits
+    const M: u32 = 0x00FF_00FF;
+    let two = |s: u32, d: u32| { let v = s * a + d * (255 - a) + 0x007F_007F; ((v + 0x0001_0001 + (v >> 8 & M)) >> 8) & M };
+    *p = two(rgb & M, *p & M) | two((rgb >> 8 & 255) | 0x00FF_0000, *p >> 8 & M) << 8;
+}
+
 impl Canvas {
     pub fn new(w: i32, h: i32) -> Self { Canvas { w, h, px: vec![0; (w * h) as usize] } }
 
+    #[inline]
     pub fn over(&mut self, x: i32, y: i32, rgb: u32, a: f32) {
         if x < 0 || y < 0 || x >= self.w || y >= self.h || a <= 0.0 { return }
-        let a = (a.min(1.0) * 255.0) as u32;
-        let p = &mut self.px[(y * self.w + x) as usize];
-        let ch = |s: u32, src: u32| ((src * a + (*p >> s & 255) * (255 - a) + 127) / 255) << s;
-        *p = ch(24, 255) | ch(16, rgb >> 16 & 255) | ch(8, rgb >> 8 & 255) | ch(0, rgb & 255);
+        blend(&mut self.px[(y * self.w + x) as usize], rgb, (a.min(1.0) * 255.0) as u32);
     }
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, rgb: u32, a: f32) {
         let (x1, y1) = ((x + w).min(self.w), (y + h).min(self.h));
         let (x, y) = (x.max(0), y.max(0));
         if x >= x1 || y >= y1 || a <= 0.0 { return }
         if a >= 1.0 { for yy in y..y1 { let r = (yy * self.w) as usize; self.px[r + x as usize..r + x1 as usize].fill(0xFF00_0000 | rgb & 0xFFFFFF) } return }
-        for yy in y..y1 { for xx in x..x1 { self.over(xx, yy, rgb, a) } }
+        let a = (a * 255.0) as u32;
+        for yy in y..y1 { let r = (yy * self.w) as usize; for p in &mut self.px[r + x as usize..r + x1 as usize] { blend(p, rgb, a) } }
+    }
+    /// Como `round`, com uma cor só: o meio de cada linha é pintado de uma vez.
+    pub fn solid(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, rgb: u32, a: f32) {
+        if a <= 0.0 { return }
+        let r = r.min(w / 2.0).min(h / 2.0);
+        let (x0, x1) = ((x as i32).max(0), ((x + w).ceil() as i32).min(self.w));
+        for yy in (y as i32).max(0)..((y + h).ceil() as i32).min(self.h) {
+            let dy = (yy as f32 + 0.5 - y - h / 2.0).abs() - h / 2.0;
+            let near = if dy + r > 0.0 { r } else { 0.0 };
+            let xl = (((x + near).ceil() as i32) + 1).clamp(x0, x1.max(x0));
+            let xr = (((x + w - near).floor() as i32) - 1).clamp(xl, x1.max(xl));
+            self.rect(xl, yy, xr - xl, 1, rgb, a.min(1.0) * (0.5 - dy).clamp(0.0, 1.0));
+            for xx in (x0..xl).chain(xr..x1) {
+                let qx = (xx as f32 + 0.5 - x - w / 2.0).abs() - w / 2.0 + r;
+                let qy = dy + r;
+                let cov = (0.5 - (qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r)).clamp(0.0, 1.0);
+                if cov > 0.0 { self.over(xx, yy, rgb, a * cov) }
+            }
+        }
     }
     /// Retângulo arredondado suavizado; a cor vem de uma função (x, y) -> (rgb, alfa).
     pub fn round(&mut self, x: f32, y: f32, w: f32, h: f32, r: f32, f: impl Fn(i32, i32) -> (u32, f32)) {
         let r = r.min(w / 2.0).min(h / 2.0);
-        for yy in y as i32..(y + h).ceil() as i32 {
-            for xx in x as i32..(x + w).ceil() as i32 {
+        let (x0, x1) = ((x as i32).max(0), ((x + w).ceil() as i32).min(self.w));
+        for yy in (y as i32).max(0)..((y + h).ceil() as i32).min(self.h) {
+            // a conta do canto só é feita perto das pontas; no meio da linha a cobertura é uma só
+            let dy = (yy as f32 + 0.5 - y - h / 2.0).abs() - h / 2.0;
+            let near = if dy + r > 0.0 { r } else { 0.0 };
+            let xl = (((x + near).ceil() as i32) + 1).clamp(x0, x1.max(x0));
+            let xr = (((x + w - near).floor() as i32) - 1).clamp(xl, x1.max(xl));
+            let cov = (0.5 - dy).clamp(0.0, 1.0);
+            if cov > 0.0 && xr > xl {
+                let row = (yy * self.w) as usize;
+                for (n, p) in self.px[row + xl as usize..row + xr as usize].iter_mut().enumerate() { let (c, a) = f(xl + n as i32, yy); blend(p, c, ((a * cov).clamp(0.0, 1.0) * 255.0) as u32) }
+            }
+            for xx in (x0..xl).chain(xr..x1) {
                 let qx = (xx as f32 + 0.5 - x - w / 2.0).abs() - w / 2.0 + r;
                 let qy = (yy as f32 + 0.5 - y - h / 2.0).abs() - h / 2.0 + r;
                 let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;

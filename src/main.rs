@@ -71,6 +71,7 @@ const WM_TEST: u32 = WM_APP + 11;
 const WM_ICON: u32 = WM_APP + 13;
 const WM_FIND: u32 = WM_APP + 15;
 const WM_REC: u32 = WM_APP + 16;
+const WM_ROOM: u32 = WM_APP + 17;
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 static STATS: Mutex<stats::Stats> = Mutex::new(stats::Stats { cpu: 0, ram: 0, gpu: None });
@@ -94,7 +95,7 @@ struct App {
     seating: Vec<bar::Item>, rings: Vec<ring::Ring>, outlined: HWND, tray_step: u32, tray_again: bool, tray_from: HWND, animating: bool, last: f64, fresh_run: bool, audio: Option<std::sync::mpsc::Sender<bool>>, look: widgets::Look, look_from: widgets::Look, look_t: f32, shown: [f32; 3], seats: Vec<(usize, f32, f32)>,
     preview: Option<Preview>, wait: u32, press: Option<(Hit, i32, bool)>, hold: Option<(isize, u64)>,
     notes: Vec<media::Note>, notes_seen: Option<u32>, mix: Vec<sys::Chan>, clips: Vec<clip::Clip>, daily: daily::Daily, /* aparelhos já avisados de bateria baixa */ low: Vec<String>, power_in: u32, shots: Vec<shots::Shot>, shot_at: u64, announced: String, copied_at: u64, noted_at: u64, open_app: String, used: bool, nticks: u32,
-    job: Option<arrange::Job>, pet: Option<pet::Pet>, pet_at: f64, finder: Option<finder::Finder>, /* atalho em uso: 1 Alt+Espaço, 2 Ctrl+Alt+Espaço */ keys: u8, /* modo jogo: ligado, janela conferida, conferências seguidas sem jogo, avisos segurados */ gaming: bool, beats: u32, front: (isize, bool), idle: u32, missed: u32, outs: Vec<sys::Out>, fresh: Option<String>, update_in: u32,
+    job: Option<arrange::Job>, pet: Option<pet::Pet>, pet_at: f64, finder: Option<finder::Finder>, /* atalho em uso: 1 Alt+Espaço, 2 Ctrl+Alt+Espaço */ keys: u8, /* modo jogo: ligado, janela conferida, conferências seguidas sem jogo, avisos segurados */ gaming: bool, beats: u32, wx_beat: u32, slide_to: Option<(i32, i32)>, wx_h: f32, front: (isize, bool), idle: u32, missed: u32, outs: Vec<sys::Out>, fresh: Option<String>, update_in: u32,
     pin_time: Option<std::time::SystemTime>, notch: Option<Notch>, media: Option<media::Media>, player: std::sync::mpsc::Sender<media::Cmd>, probe: u32,
     gaps: Vec<HWND>, bar: Option<Bar>, panel: Option<Panel>, icons: HashMap<String, Icon>,
 }
@@ -156,6 +157,7 @@ impl App {
     }
 
     fn teardown(&mut self) {
+        bar::settle();
         unsafe {
             for w in self.walls.drain(..) { if IsWindow(w.hwnd) != 0 { DestroyWindow(w.hwnd); } }
             self.seats = self.widgets.iter().map(|w| (w.kind, w.sx, w.sy)).collect();
@@ -207,10 +209,15 @@ impl App {
             let mon = cfg.pos[kind].and_then(|(x, y)| mons.iter().find(|q| x < q.rc.right - 20 && x > q.rc.left - 200 && y < q.rc.bottom - 20 && y >= q.rc.top - 20)).copied();
             let q = mon.unwrap_or(m);
             // widgets com texto corrido não cabem no tamanho mini
-            let u = ((if kind == 3 || kind == 5 { cfg.size.max(2) } else { cfg.size } as f32 * q.dpi as f32 / 96.0).round() as i32).max(1);
+            let u = ((if matches!(kind, 1 | 3 | 5) { cfg.size.max(2) } else { cfg.size } as f32 * q.dpi as f32 / 96.0).round() as i32).max(1);
             let (w, h) = widgets::dims(kind);
             (mon.and(cfg.pos[kind]), u, w * u, h * u)
         };
+        // quem vem de uma versão antiga tem o clima baixinho: monta assim e depois abre espaço para a previsão
+        let grow = !self.cfg.tall_wx;
+        self.cfg.tall_wx = true;
+        self.wx_h = widgets::WX[if grow { 0 } else { !self.cfg.wx_simple as usize }] as f32;
+        widgets::WX_H.store(self.wx_h as i32, Ordering::Relaxed);
         for kind in 0..widgets::COUNT {
             if let (true, (Some((x, y)), _, w, h)) = (self.cfg.widgets[kind], place(&self.cfg, &self.mons, kind)) { taken.push(RECT { left: x, top: y, right: x + w, bottom: y + h }) }
         }
@@ -237,7 +244,42 @@ impl App {
             self.draw_widget(self.widgets.len() - 1);
             unsafe { SetWindowPos(hwnd, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW) };
         }
+        if grow { self.set_wx(false) }
         self.kick();
+    }
+
+    /// Troca o clima entre simples e completo; os widgets de baixo dão espaço ou voltam para perto.
+    fn set_wx(&mut self, simple: bool) {
+        self.cfg.wx_simple = simple;
+        if let Some(i) = self.widgets.iter().position(|w| w.kind == 1) {
+            let (x, y, u) = (self.widgets[i].x, self.widgets[i].y, self.widgets[i].u);
+            let [low, tall] = widgets::WX.map(|h| h * u);
+            let floor = self.mons.iter().find(|q| x >= q.rc.left - 200 && x < q.rc.right && y >= q.rc.top - 20 && y < q.rc.bottom).map_or(i32::MAX, |q| q.work.bottom);
+            let wide = widgets::W * u;
+            // (índice, x, y, largura, altura) de quem está abaixo, de cima para baixo
+            let mut rest: Vec<(usize, i32, i32, i32, i32)> = self.widgets.iter().enumerate().filter(|(j, w)| *j != i && w.y >= y + low / 2 && w.y < floor).map(|(j, w)| { let g = widgets::dims(w.kind); (j, w.x, w.y, g.0 * w.u, g.1 * w.u) }).collect();
+            rest.sort_by_key(|q| q.2);
+            let mut to: Vec<(usize, i32)> = vec![];
+            if simple {
+                // sobe só quem estava encostado embaixo dele, em fila
+                let mut end = y + tall;
+                for (j, a, b, c, e) in rest { if a < x + wide && a + c > x && (0..=16).contains(&(b - end)) { to.push((j, b - (tall - low))); end = b + e } }
+            } else {
+                let y1 = y.min(floor.saturating_sub(tall + 12));
+                to.push((i, y1));
+                let mut set = vec![(x, y1, wide, tall)];
+                for (j, a, b0, c, e) in rest {
+                    let mut b = b0;
+                    while let Some(s) = set.iter().find(|s| a < s.0 + s.2 && a + c > s.0 && b < s.1 + s.3 && b + e > s.1) { b = s.1 + s.3 + 12 }
+                    if b + e > floor { b = b0 } // sem espaço embaixo: melhor cobrir um pouco do que sumir da tela
+                    to.push((j, b));
+                    set.push((a, b, c, e));
+                }
+            }
+            for (j, b) in to { let w = &mut self.widgets[j]; if w.y != b { w.y = b; if self.cfg.pos[w.kind].is_some() { self.cfg.pos[w.kind] = Some((w.x, b)) } } }
+        }
+        self.cfg.save();
+        self.kick()
     }
 
     /// Redesenha um tipo de widget; relógio e clima fazem fusão com o conteúdo anterior.
@@ -252,7 +294,7 @@ impl App {
     fn draw_widget(&mut self, i: usize) {
         let w = &self.widgets[i];
         let st = stats::Stats { cpu: self.shown[0].round() as i32, ram: self.shown[1].round() as i32, gpu: self.stats.gpu.map(|_| self.shown[2].round() as i32) };
-        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: self.whover.filter(|q| q.0 == w.hwnd).map(|q| q.1), now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: st, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
+        let d = Data { t: self.t, news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: self.whover.filter(|q| q.0 == w.hwnd).map(|q| q.1), now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: st, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
         let (px, py) = (w.sx.round() as i32, w.sy.round() as i32);
         let (gw, gh) = widgets::dims(w.kind);
         let (cx, cy) = (px + gw * w.u / 2, py + gh * w.u / 2);
@@ -307,6 +349,7 @@ impl App {
         let dt = ((t - self.last) as f32).clamp(0.001, 0.034); // depois de um tranco, continua de onde estava em vez de pular
         self.last = t;
         let mut mv = false;
+        if let Some((x, y)) = self.slide_to.take() { self.slide(x, y) }
         // cores do tema
         let recolor = self.look_t < 1.0;
         if recolor {
@@ -335,6 +378,14 @@ impl App {
         let before = self.shown.map(|v| v.round());
         for i in 0..3 { mv |= anim::ease(&mut self.shown[i], to[i], dt, 5.0, 0.4) }
         let count = before != self.shown.map(|v| v.round());
+        // clima abrindo ou fechando
+        let goal = widgets::WX[!self.cfg.wx_simple as usize] as f32;
+        let mut wx = false;
+        if self.wx_h != goal {
+            if self.cfg.anim { mv |= anim::ease(&mut self.wx_h, goal, dt, 11.0, 0.3) } else { self.wx_h = goal }
+            let h = self.wx_h.round() as i32;
+            wx = widgets::WX_H.swap(h, Ordering::Relaxed) != h;
+        }
         for i in 0..self.widgets.len() {
             let w = &mut self.widgets[i];
             // o passo que chega ao destino também precisa ser mostrado
@@ -344,7 +395,7 @@ impl App {
             let faded = anim::ease(&mut w.alpha, 1.0, dt, 9.0, 0.01) | anim::ease(&mut w.flip, 1.0, dt, 9.0, 0.01);
             if !faded { w.prev = None }
             mv |= moved | faded;
-            if recolor || (count && self.widgets[i].kind == 2) || ((moved || dirty) && self.cfg.glass && w_moving) { self.draw_widget(i) } else if moved || faded || dirty { self.show_widget(i) }
+            if recolor || (wx && self.widgets[i].kind == 1) || (count && self.widgets[i].kind == 2) || ((moved || dirty) && self.cfg.glass && w_moving) { self.draw_widget(i) } else if moved || faded || dirty { self.show_widget(i) }
         }
         for i in 0..self.rings.len() {
             let (on, a) = (self.rings[i].on, self.rings[i].a);
@@ -656,14 +707,13 @@ impl App {
 
     /// Aplica margem e borda sem recriar o resto da interface.
     fn sync_frame(&mut self) {
-        if self.cfg.gap > 0 && self.gaps.len() == self.mons.len() * 4 {
-            for (i, &g) in self.gaps.iter().enumerate() {
-                let m = &self.mons[i / 4];
-                bar::reserve(g, m.rc, [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM][i % 4], self.cfg.gap * m.dpi as i32 / 96);
-            }
-        } else {
+        if self.gaps.len() != self.mons.len() * 4 {
+            bar::settle();
             for g in self.gaps.drain(..) { bar::reserve(g, unsafe { std::mem::zeroed() }, 0, 0); unsafe { DestroyWindow(g) }; }
             self.build_gaps();
+        } else {
+            let v = self.gaps.iter().enumerate().map(|(i, &g)| { let m = &self.mons[i / 4]; (g as isize, [m.rc.left, m.rc.top, m.rc.right, m.rc.bottom], [ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM][i % 4], self.cfg.gap * m.dpi as i32 / 96) }).collect();
+            return bar::reserve_later(v, self.main as isize, WM_ROOM); // a borda se ajusta quando terminar
         }
         self.mons = desktop::monitors();
         self.sync_rings();
@@ -689,6 +739,10 @@ impl App {
     /// Troca só a barra; a antiga sai da tela depois que a nova já está pronta.
     fn swap_bar(&mut self) {
         if let Some(mut p) = self.preview.take() { p.close() }
+        bar::settle();
+        // a margem de baixo fica em cima da barra: sai antes e volta depois. Senão a barra nova se encaixa acima dela
+        // e, quando a margem diminui, sobra um buraco que ninguém devolve
+        for &g in self.gaps.iter().skip(3).step_by(4) { bar::reserve(g, unsafe { std::mem::zeroed() }, 0, 0) }
         let old = self.bar.take().map(|mut b| {
             self.seating = std::mem::take(&mut b.items);
             bar::reserve(b.hwnd, b.rc, 0, 0);
@@ -696,6 +750,7 @@ impl App {
         });
         self.build_bar();
         for h in old.into_iter().flatten() { unsafe { DestroyWindow(h) }; }
+        for (&g, m) in self.gaps.iter().skip(3).step_by(4).zip(&self.mons) { bar::reserve(g, m.rc, ABE_BOTTOM, self.cfg.gap * m.dpi as i32 / 96) }
         self.mons = desktop::monitors();
         self.sync_rings();
     }
@@ -1041,12 +1096,17 @@ impl App {
         let Some(mut p) = self.panel.take() else { return };
         let mut icons = std::mem::take(&mut self.icons);
         if p.drag.is_none() { p.sync_color(&self.cfg.look()) }
-        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: None, now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: self.stats, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
+        let d = Data { t: self.t, news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: None, now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: self.stats, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
         p.dt = dt;
         p.fresh = self.fresh.clone();
         p.keys = self.keys;
         p.paint(&self.cfg, &d, &mut icons, autostart_get(), self.look);
-        unsafe { InvalidateRect(p.hwnd, null(), 0) };
+        // direto na tela: o WM_PAINT só chega quando o mouse para, e a janela pareceria travada
+        unsafe {
+            let (dc, info) = (GetDC(p.hwnd), bmi(p.cv.w, p.cv.h));
+            SetDIBitsToDevice(dc, 0, 0, p.cv.w as u32, p.cv.h as u32, 0, 0, 0, p.cv.h as u32, p.cv.px.as_ptr() as _, &info, DIB_RGB_COLORS);
+            ReleaseDC(p.hwnd, dc);
+        }
         self.icons = icons;
         self.panel = Some(p);
     }
@@ -1061,8 +1121,8 @@ impl App {
             Act::Slide(0) => self.cfg.opacity = (fx * 100.0).round() as u32,
             Act::Slide(1) => self.cfg.radius = (fx * 26.0).round() as i32,
             // só reposiciona as janelas ao soltar
-            Act::Slide(4) => { let v = (fx * 10.0).round() as i32; if v != self.cfg.ring { self.cfg.ring = v; self.sync_rings() } return self.paint_panel() }
-            Act::Slide(3) => { self.cfg.gap = (fx * 40.0).round() as i32; return self.paint_panel() }
+            Act::Slide(4) => { let v = (fx * 10.0).round() as i32; if v != self.cfg.ring { self.cfg.ring = v; p.moving = true; self.sync_rings() } return self.kick() }
+            Act::Slide(3) => { self.cfg.gap = (fx * 40.0).round() as i32; p.moving = true; return self.kick() }
             Act::Slide(_) => self.cfg.line = (fx * 3.0).round() as i32,
             Act::Sv => { p.hsv.1 = fx; p.hsv.2 = 1.0 - fy }
             Act::Hue => p.hsv.0 = fx.min(0.999),
@@ -1071,7 +1131,11 @@ impl App {
         if matches!(a, Act::Sv | Act::Hue) { self.cfg.colors[p.sel] = Some(ui::hsv(p.hsv.0, p.hsv.1, p.hsv.2)) }
         self.look = self.cfg.look(); // ao arrastar, a resposta é imediata
         self.look_t = 1.0;
-        self.refresh();
+        // o wallpaper não depende das cores
+        for i in 0..self.widgets.len() { self.draw_widget(i) }
+        self.draw_bar();
+        if let Some(p) = self.panel.as_mut() { p.moving = true }
+        self.kick()
     }
 
     fn act(&mut self, a: Act) {
@@ -1116,6 +1180,15 @@ impl App {
         for w in self.walls.iter_mut().filter(|w| !w.covered) {
             w.scene.render(t, &mut w.frame);
             unsafe { let dc = GetDC(w.hwnd); Self::draw_wall(w, dc); ReleaseDC(w.hwnd, dc); }
+        }
+        // chuva caindo no clima, no ritmo do wallpaper e só com a área de trabalho à vista
+        self.wx_beat = self.wx_beat.wrapping_add(1);
+        let every = if self.cfg.glass { 4 } else { 2 }; // o vidro custa mais para desenhar
+        if self.cfg.anim && self.wx_beat % every == 0 && self.weather.as_ref().is_some_and(|w| weather::wet(w.code) || w.steps(unix()).iter().any(|q| weather::wet(q.code))) {
+            for i in 0..self.widgets.len() {
+                let w = &self.widgets[i];
+                if w.kind == 1 && w.flip >= 1.0 && w.alpha >= 1.0 && self.wall_at(w.x + 60, w.y + 50).is_some_and(|q| !q.covered) { self.draw_widget(i) }
+            }
         }
     }
 
@@ -1269,7 +1342,7 @@ impl App {
         self.sync_pins();
         self.tick_bar();
         self.tick_notch();
-        if m != self.last_min { self.last_min = m; self.draw_kind(0); self.draw_kind(7); if self.cfg.glass { self.draw_kind(1) } self.draw_kind(3); self.draw_bar() }
+        if m != self.last_min { self.last_min = m; self.draw_kind(0); self.draw_kind(7); if self.cfg.glass || m == 0 { self.draw_kind(1) } self.draw_kind(3); self.draw_bar() }
         if self.job.is_some() { self.arrange_tick() }
         if let (true, Some(n)) = (rec::on(), &mut self.notch) { n.rec = Some(rec::secs()); if !n.hidden { self.wake_notch() } }
         // foco: anda a cada segundo; só redesenha se o widget existir
@@ -1455,6 +1528,7 @@ impl App {
             361 => c.smart ^= true,
             411 => c.rec_sound ^= true,
             412 => return self.record(),
+            413 => { let s = !c.wx_simple; self.set_wx(s) }
             620..=623 => { c.pet = (id - 620) as u8; self.sync_pet() }
             624 => c.pet_over ^= true,
             409 => { c.finder ^= true; self.sync_keys() }
@@ -1464,7 +1538,12 @@ impl App {
             _ => return,
         }
         self.cfg.save();
-        self.refresh();
+        // só redesenha tudo quando a aparência muda; o resto se atualizou acima
+        match id {
+            300..=310 | 406 | 601..=606 => { self.draw_bar(); self.paint_panel() }
+            361 | 370..=382 | 360 | 401..=403 | 405 | 407..=409 | 411 | 413 | 501..=530 | 610..=616 | 620..=624 => self.paint_panel(),
+            _ => self.refresh(),
+        }
     }
 }
 
@@ -1647,7 +1726,8 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             TrackMouseEvent(&mut t);
             with(|a| {
                 let Some(p) = a.panel.as_mut() else { return };
-                if p.drag.is_some() { return a.slide(x, y) }
+                // o movimento só anota o ponto; quem aplica é o próximo quadro, uma vez só
+                if p.drag.is_some() { a.slide_to = Some((x, y)); return a.kick() }
                 let n = p.at(x, y).map(|q| q.0);
                 if n != p.hover { p.hover = n; a.paint_panel() }
             });
@@ -1669,7 +1749,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             0
         }
         WM_LBUTTONUP => { ReleaseCapture(); 0 }
-        WM_CAPTURECHANGED => { with(|a| if let Some(p) = a.panel.as_mut() { let d = p.drag.take(); if let Some((q, _)) = d { a.cfg.save(); if matches!(q, Act::Slide(3)) { a.sync_frame() } } }); 0 }
+        WM_CAPTURECHANGED => { with(|a| if let Some((x, y)) = a.slide_to.take() { a.slide(x, y) }); with(|a| if let Some(p) = a.panel.as_mut() { let d = p.drag.take(); if let Some((q, _)) = d { a.cfg.save(); if matches!(q, Act::Slide(3)) { a.sync_frame() } } }); 0 }
         WM_PAGE => { with(|a| a.act(Act::Page(w.min(7)))); 0 }
         WM_DESTROY => { with(|a| a.panel = None); 0 }
         _ => DefWindowProcW(h, m, w, l),
@@ -2304,6 +2384,7 @@ unsafe extern "system" fn widget_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> 
             match click {
                 Some((0, _)) => bar_click(Hit::Clock),
                 Some((1, _)) if no_city => city_dialog(),
+                Some((1, Some(widgets::Spot::Head))) => { with(|a| { let s = !a.cfg.wx_simple; a.set_wx(s); a.paint_panel() }); }
                 Some((3, Some(widgets::Spot::Head))) => { with(|a| a.set_topic((a.cfg.topic + 1) % feeds::TOPICS.len() as u8)); }
                 Some((3, Some(widgets::Spot::Item(i)))) => if let Some(Some(u)) = with(|a| a.heads.as_ref().and_then(|v| v.get(a.heads_from + i)).map(|n| n.link.clone())) { launch(&u) },
                 Some((3, _)) if no_city && with(|a| a.cfg.topic == 1) == Some(true) => city_dialog(),
@@ -2390,6 +2471,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_AUDIO => { with(|a| a.audio_in()); 0 }
         WM_HOTKEY => { if w == 2 { with(|a| a.record()); } else { open_finder(false) } 0 }
+        WM_ROOM => { with(|a| { a.mons = desktop::monitors(); a.sync_rings(); a.update_cover() }); 0 }
         WM_REC => {
             with(|a| {
                 a.show_rec(false);
@@ -2580,7 +2662,7 @@ fn preview(dir: &str) {
         sc.render(4.3, &mut im);
         let mut big = canvas::Canvas::new(w * s, h * s);
         for y in 0..h * s { for x in 0..w * s { big.px[(y * big.w + x) as usize] = im.px[(y / s * w + x / s) as usize] | 0xFF00_0000 } }
-        let we = Weather { temp: 24 + ti as i32, code: wx[ti % 4].0, day: wx[ti % 4].1, max: 31, min: 19, rise: "05:12".into(), set: "18:40".into() };
+        let we = Weather { temp: 24 + ti as i32, code: wx[ti % 4].0, day: wx[ti % 4].1, max: 31, min: 19, rise: "05:12".into(), set: "18:40".into(), ..Default::default() };
         let sample: Vec<feeds::News> = [("Prefeitura abre inscrições para cursos gratuitos de programação no centro", "Jornal de Exemplo", 25), ("Time da casa vence de virada e assume a liderança do campeonato estadual", "Esporte Exemplo", 130), ("Feira do livro começa amanhã", "Portal Exemplo", 1500)].iter().map(|s| feeds::News { title: s.0.into(), source: s.1.into(), link: String::new(), image: if s.2 == 25 { "a".into() } else { String::new() }, at: 100_000_000 - s.2 * 60 }).collect();
         let shots = HashMap::from([("a".to_string(), std::sync::Arc::new((0..photo::SIDE * photo::SIDE).map(|i| { let (x, y) = (i % photo::SIDE, i / photo::SIDE); im.px[((y * 2 + 60) * im.w + x * 2 + 200) as usize] }).collect::<Vec<u32>>()))]);
         let rates = [Some(feeds::Rate { value: 5.65, change: 0.06 }), Some(feeds::Rate { value: 6.06, change: 0.27 }), Some(feeds::Rate { value: 280750.0, change: -0.36 })];
@@ -2589,7 +2671,7 @@ fn preview(dir: &str) {
         for glass in [false, true] { for k in 0..widgets::COUNT {
             let (x, y) = if k < 3 { (if glass { 1104 } else { 24 }, 24 + k as i32 * 116) } else { (if glass { 740 } else { 290 }, [24, 244, 360, 560, 560, 560, 560, 560][k - 3]) };
             if k > 6 { continue } // estes têm amostra própria nos testes
-            let d = Data { news: Some(&sample), from: 0, photos: &shots, topic: 0, unix: 100_000_000, rates: &rates, coins: [0, 1, 2], tasks: &tasks, task_from: 0, games: Some(&play), games_from: 0, going: "", hover: (k >= 5).then_some(widgets::Spot::Item(1)), now: Now { hour: 21, min: 47, day: 27, month: 3, dow: 6 }, weather: Some(&we), city: "São Paulo", stats: stats::Stats { cpu: 34, ram: 92, gpu: Some(20) }, daily: &Default::default(), reminders: &[], stickies: &[], pc: Some(80) };
+            let d = Data { t: 0.3, news: Some(&sample), from: 0, photos: &shots, topic: 0, unix: 100_000_000, rates: &rates, coins: [0, 1, 2], tasks: &tasks, task_from: 0, games: Some(&play), games_from: 0, going: "", hover: (k >= 5).then_some(widgets::Spot::Item(1)), now: Now { hour: 21, min: 47, day: 27, month: 3, dow: 6 }, weather: Some(&we), city: "São Paulo", stats: stats::Stats { cpu: 34, ram: 92, gpu: Some(20) }, daily: &Default::default(), reminders: &[], stickies: &[], pc: Some(80) };
             let lk = Config { theme: ti, glass, ..Default::default() }.look();
             let c = widgets::render(k, 2, &lk, &d, Some((&im, x as f32, y as f32, s as f32)));
             for j in 0..c.h { for i in 0..c.w {
@@ -2638,7 +2720,7 @@ fn main() {
             main: h, cfg: Config::load(), mons: vec![], walls: vec![], widgets: vec![], t: 0.0, wall_t: 1.0, shell_at: 0, launch_at: 0, newborn: None, start_wait: false, news: false, note_app: String::new(), by_note: false, running_fps: 0,
             on_battery: false, last_min: 99, weather: None, weather_in: 1, heads: None, heads_from: 0, perf: vec![], photos: HashMap::new(), asked: vec![], known: vec![], news_in: 1, rates: vec![], money_in: 1, task_from: 0, games: None, games_from: 0, games_in: 1, going: (String::new(), 0), whover: None, stats: Default::default(), drag: None, ask: None, retry: false,
             seating: vec![], rings: vec![], outlined: null_mut(), tray_step: 0, tray_again: false, tray_from: null_mut(), animating: false, last: 0.0, fresh_run: true, audio: None, look: Config::default().look(), look_from: Config::default().look(), look_t: 1.0, shown: [0.0; 3], seats: vec![],
-            preview: None, wait: 0, press: None, hold: None, gaps: vec![], notes: vec![], notes_seen: None, mix: vec![], clips: vec![], daily: Default::default(), low: vec![], power_in: 3, shots: vec![], shot_at: 0, announced: String::new(), copied_at: 0, noted_at: 0, open_app: String::new(), used: false, nticks: 0, job: None, pet: None, pet_at: 0.0, finder: None, keys: 0, gaming: false, beats: 0, front: (0, false), idle: 0, missed: 0, outs: vec![], fresh: None, update_in: 60, pin_time: None, notch: None, media: None, player: media::start(h as isize, WM_MEDIA), probe: 0, bar: None, panel: None, icons: HashMap::new(),
+            preview: None, wait: 0, press: None, hold: None, gaps: vec![], notes: vec![], notes_seen: None, mix: vec![], clips: vec![], daily: Default::default(), low: vec![], power_in: 3, shots: vec![], shot_at: 0, announced: String::new(), copied_at: 0, noted_at: 0, open_app: String::new(), used: false, nticks: 0, job: None, pet: None, pet_at: 0.0, finder: None, keys: 0, gaming: false, beats: 0, wx_beat: 0, slide_to: None, wx_h: 100.0, front: (0, false), idle: 0, missed: 0, outs: vec![], fresh: None, update_in: 60, pin_time: None, notch: None, media: None, player: media::start(h as isize, WM_MEDIA), probe: 0, bar: None, panel: None, icons: HashMap::new(),
         }));
         // a interface passa na frente do trabalho comum de outros apps; o uso continua baixo
         { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }

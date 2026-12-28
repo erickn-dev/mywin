@@ -11,7 +11,7 @@ Personaliza o Windows 11 com pixel art: wallpaper animado, barra de tarefas, wid
 - **9 temas em pixel art**, com wallpaper animado ou parado e cores que você pode mudar.
 - **Barra de tarefas própria:** flutuante ou inteira, três alturas, cinco estilos de ícone.
 - **Notch:** música, notificações, volume por app e saída de som, arquivos, textos e imagens copiados e lembretes. Ela aprende qual aba você costuma querer, e isso fica só no seu PC.
-- **Widgets:** relógio, clima, uso do PC, notícias, finanças, tarefas, jogos recentes, agenda, foco, notas e baterias.
+- **Widgets:** relógio, clima com chance de chuva e as próximas 12 horas, uso do PC, notícias, finanças, tarefas, jogos recentes, agenda, foco, notas e baterias.
 - **Lançador rápido:** `Alt + Espaço` acha apps, jogos e arquivos, e faz contas.
 - **Modo jogo:** com um jogo na frente, pausa o wallpaper e as buscas na internet e segura os avisos.
 - **Gravação de tela** em MP4, com o som do PC: `Ctrl + Alt + R`. O microfone não é gravado.
@@ -39,7 +39,7 @@ Precisa do Rust no toolchain `stable-x86_64-pc-windows-gnu`. Não usa Visual Stu
 
 ```sh
 cargo build --release
-python recursos/icone.py target/release/mywin.exe 0.2.0   # opcional: ícone e versão (precisa do Pillow)
+python recursos/icone.py target/release/mywin.exe 0.2.1   # opcional: ícone e versão (precisa do Pillow)
 ```
 
 `cargo build --release --features dev` liga o registro de foco e as mensagens usadas nos testes.

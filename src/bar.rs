@@ -59,6 +59,29 @@ pub fn reserve(hwnd: HWND, mon: RECT, edge: u32, size: i32) {
         SHAppBarMessage(ABM_SETPOS, &mut a);
     }
 }
+/// Reservas feitas fora da linha principal: o Windows reposiciona todas as janelas maximizadas a cada uma, e a interface
+/// não pode esperar por isso. Uma fila só, para manter a ordem.
+type Room = (isize, [i32; 4], u32, i32);
+enum Order { Set(Vec<Room>, isize, u32), Mark(std::sync::mpsc::Sender<()>) }
+static LINE: std::sync::OnceLock<std::sync::Mutex<std::sync::mpsc::Sender<Order>>> = std::sync::OnceLock::new();
+fn order(o: Order) {
+    let q = LINE.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<Order>();
+        std::thread::spawn(move || while let Ok(o) = rx.recv() {
+            match o {
+                Order::Set(v, main, msg) => { for (h, r, edge, size) in v { reserve(h as HWND, RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, edge, size) } unsafe { PostMessageW(main as HWND, msg, 0, 0) }; }
+                Order::Mark(t) => { let _ = t.send(()); }
+            }
+        });
+        std::sync::Mutex::new(tx)
+    });
+    if let Ok(q) = q.lock() { let _ = q.send(o); }
+}
+/// Avisa com `msg` quando todas estiverem no lugar.
+pub fn reserve_later(v: Vec<Room>, main: isize, msg: u32) { order(Order::Set(v, main, msg)) }
+/// Espera a fila esvaziar antes de mexer nas reservas direto.
+pub fn settle() { if LINE.get().is_some() { let (tx, rx) = std::sync::mpsc::channel(); order(Order::Mark(tx)); let _ = rx.recv_timeout(std::time::Duration::from_millis(1500)); } }
+
 /// Deixa a barra nativa invisível, mas ativa: é ela quem abre a caixinha de ícones ocultos.
 pub fn ghost(on: bool) {
     let h = native();
