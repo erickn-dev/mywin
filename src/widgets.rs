@@ -2,6 +2,7 @@
 use crate::canvas::Canvas;
 use crate::font;
 use crate::feeds::{ago, reais, News, Rate, COINS, TOPICS};
+use crate::games::{self, Game};
 use crate::scene::{mix, Img};
 use crate::stats::Stats;
 use crate::weather::{describe, Weather};
@@ -33,12 +34,14 @@ impl Look {
     }
 }
 
-pub const COUNT: usize = 6;
-pub const NAMES: [&str; COUNT] = ["Relógio", "Clima", "Uso do PC", "Notícias", "Finanças", "Tarefas"];
+pub const COUNT: usize = 11;
+pub const NAMES: [&str; COUNT] = ["Relógio", "Clima", "Uso do PC", "Notícias", "Finanças", "Tarefas", "Jogos", "Agenda", "Foco", "Notas", "Baterias"];
 /// Tamanho de cada widget, em unidades.
-pub fn dims(kind: usize) -> (i32, i32) { match kind { 3 => (184, 104), 5 => (120, 94), _ => (W, H) } }
+pub fn dims(kind: usize) -> (i32, i32) { match kind { 3 => (184, 104), 5 => (120, 94), 6 => (184, 96), 7 => (120, 106), 9 => (120, 94), _ => (W, H) } }
 pub const NEWS: usize = 3;
 pub const TASKS: usize = 4;
+pub const GAMES: usize = 4;
+pub const NOTES: usize = 3;
 
 /// Parte clicável de um widget.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -51,6 +54,14 @@ pub fn spot(kind: usize, x: i32, y: i32, n: usize) -> Option<Spot> {
         4 => Some(((y - 7) / 13).clamp(0, 2)).map(|i| Spot::Item(i as usize)),
         5 if y >= 78 => Some(Spot::Add),
         5 if y >= 20 => Some((y - 20) / 14).filter(|i| (*i as usize) < n).map(|i| if x >= 106 { Spot::Del(i as usize) } else { Spot::Item(i as usize) }),
+        6 if (18..80).contains(&y) => Some((x - 8) / 42).filter(|i| x >= 8 && (*i as usize) < n).map(|i| Spot::Item(i as usize)),
+        7 if y < 18 => Some(Spot::Head),
+        7 if (29..89).contains(&y) && (8..113).contains(&x) => Some(Spot::Item(((y - 29) / 10 * 7 + (x - 8) / 15) as usize)),
+        8 if y < 32 && x >= 96 => Some(Spot::Item(1)),
+        8 if y < 32 && x >= 74 => Some(Spot::Item(0)),
+        8 => Some(Spot::Head),
+        9 if y >= 78 => Some(Spot::Add),
+        9 if y >= 20 => Some((y - 20) / 19).filter(|i| (*i as usize) < n).map(|i| if x >= 106 { Spot::Del(i as usize) } else { Spot::Item(i as usize) }),
         _ => None,
     }
 }
@@ -58,7 +69,7 @@ pub const W: i32 = 120;
 pub const H: i32 = 52;
 
 pub struct Now { pub hour: u16, pub min: u16, pub day: u16, pub month: u16, pub dow: u16 }
-pub struct Data<'a> { pub news: Option<&'a [News]>, pub from: usize, pub photos: &'a std::collections::HashMap<String, std::sync::Arc<Vec<u32>>>, pub topic: usize, pub unix: u64, pub rates: &'a [Option<Rate>], pub coins: [u8; 3], pub tasks: &'a [(bool, String)], pub task_from: usize, pub hover: Option<Spot>, pub now: Now, pub weather: Option<&'a Weather>, pub city: &'a str, pub stats: Stats }
+pub struct Data<'a> { pub news: Option<&'a [News]>, pub from: usize, pub photos: &'a std::collections::HashMap<String, std::sync::Arc<Vec<u32>>>, pub topic: usize, pub unix: u64, pub rates: &'a [Option<Rate>], pub coins: [u8; 3], pub tasks: &'a [(bool, String)], pub task_from: usize, pub games: Option<&'a [Game]>, pub games_from: usize, /** jogo que acabou de ser clicado */ pub going: &'a str, pub hover: Option<Spot>, pub now: Now, pub weather: Option<&'a Weather>, pub city: &'a str, pub stats: Stats, pub daily: &'a crate::daily::Daily, pub reminders: &'a [(u64, String)], pub stickies: &'a [String], /** bateria do próprio PC */ pub pc: Option<u8> }
 /// Pedaço do wallpaper que fica atrás do widget: (cena, x, y, pixels de tela por pixel de cena).
 pub type Backdrop<'a> = Option<(&'a Img, f32, f32, f32)>;
 
@@ -219,6 +230,56 @@ fn photo(c: &mut Canvas, u: i32, glass: bool, x: i32, y: i32, px: Option<&[u32]>
     if glass { c.round(x as f32, y as f32, s as f32, s as f32, 5.0 * u as f32, |i, j| (small[((j - y).clamp(0, n - 1) * n + (i - x).clamp(0, n - 1)) as usize], 1.0)) }
     else { for j in 0..n { for i in 0..n { c.rect(x + i * u, y + j * u, u, u, small[(j * n + i) as usize], 1.0) } } }
 }
+/// Capa do jogo; sem capa, o ícone dele sobre um cartão da mesma cor. `up` = sob o mouse.
+fn cover(c: &mut Canvas, u: i32, t: &Look, x: i32, y: i32, g: &Game, up: bool) {
+    const N: (i32, i32) = (38, 57);
+    let (gx, gy, w, h) = (x * u, y * u, N.0 * u, N.1 * u);
+    let r = if t.glass { 4.0 * u as f32 } else { 0.0 };
+    let o = u as f32;
+    if up { c.round(gx as f32 - o, gy as f32 - o, w as f32 + 2.0 * o, h as f32 + 2.0 * o, if t.glass { r + o } else { 0.0 }, |_, _| (t.accent, 1.0)) }
+    // no pixel, cada ponto vale meia unidade: ainda é pixel art, mas dá para ler o nome na capa
+    let s = if t.glass { 1 } else { (u / 2).max(1) };
+    let (nw, nh) = (w / s, h / s);
+    let cell = |c: &mut Canvas, i: i32, j: i32, q: [f32; 4]| c.rect(gx + i * s, gy + j * s, s, s, (q[1] as u32).min(255) << 16 | (q[2] as u32).min(255) << 8 | (q[3] as u32).min(255), 1.0);
+    match g.pic.as_deref() {
+        Some(p) if p.cover => {
+            let (kx, ky) = (games::CW as f32 / nw as f32, games::CH as f32 / nh as f32);
+            let small: Vec<u32> = (0..nw * nh).map(|i| {
+                // média dos pontos da capa que caem nesta célula
+                let (a, b) = ((i % nw) as f32 * kx, (i / nw) as f32 * ky);
+                let (x0, y0) = (a as i32, b as i32);
+                let (x1, y1) = (((a + kx).ceil() as i32).clamp(x0 + 1, games::CW), ((b + ky).ceil() as i32).clamp(y0 + 1, games::CH));
+                let (mut m, mut n) = ([0u32; 3], 0);
+                for j in y0..y1 { for i in x0..x1 { let q = p.px[(j * games::CW + i) as usize]; for (k, v) in m.iter_mut().enumerate() { *v += q >> (16 - 8 * k) & 255 } n += 1; } }
+                let f = |v: u32| { let v = v as f32 / n as f32; (if t.glass { v } else { (v / 17.0).round() * 17.0 }).min(255.0) as u32 };
+                f(m[0]) << 16 | f(m[1]) << 8 | f(m[2])
+            }).collect();
+            if t.glass { c.round(gx as f32, gy as f32, w as f32, h as f32, r, |i, j| (small[((j - gy).clamp(0, nh - 1) * nw + (i - gx).clamp(0, nw - 1)) as usize], 1.0)) }
+            else { for j in 0..nh { for i in 0..nw { let q = small[(j * nw + i) as usize]; cell(c, i, j, [255.0, (q >> 16) as f32, (q >> 8 & 255) as f32, (q & 255) as f32]) } } }
+        }
+        p => {
+            // cor média do ícone
+            let px = p.map_or(&[][..], |p| &p.px);
+            let mut m = [0u64; 4];
+            for q in px { for (k, v) in m.iter_mut().enumerate() { *v += (q >> (24 - 8 * k) & 255) as u64 } }
+            let v = |k: usize| (m[k] * 255 / m[0].max(1)).min(255) as u32;
+            let base = if m[0] == 0 { t.border } else { v(1) << 16 | v(2) << 8 | v(3) };
+            let (top, low) = (mix(mix(base, 0xFFFFFF, 0.12), t.panel, 0.25), mix(base, 0x000000, 0.62));
+            c.round(gx as f32, gy as f32, w as f32, h as f32, r, |_, j| (mix(top, low, (j - gy) as f32 / h as f32), 1.0));
+            let side = 26 * u;
+            let (ix, iy) = (gx + (w - side) / 2, gy + (h - side) / 2);
+            if !px.is_empty() { c.icon(px, ix, iy, side, false, |_, _| 1.0) }
+            else { c.text(&g.name.chars().take(1).collect::<String>().to_uppercase(), gx + w / 2 - 6 * u, gy + 16 * u, 18 * u, 600, 0xFFFFFF, 0.95, 0); }
+        }
+    }
+    if up {
+        // triângulo de "jogar"
+        c.round(gx as f32, gy as f32, w as f32, h as f32, r, |_, _| (0x000000, 0.35));
+        let (cx, cy, d) = (gx + w / 2, gy + h / 2, 9 * u);
+        c.round((cx - d) as f32, (cy - d) as f32, (2 * d) as f32, (2 * d) as f32, if t.glass { d as f32 } else { 0.0 }, |_, _| (t.accent, 1.0));
+        for i in 0..8 { let k = if i < 4 { i + 1 } else { 8 - i }; c.rect(cx - 3 * u, cy + (i - 4) * u, (k * 3 / 2).max(1) * u, u, t.panel, 1.0) }
+    }
+}
 fn head(c: &mut Canvas, u: i32, t: &Look, name: &str, side: &str, gw: i32, hot: bool) {
     if hot { line(c, u, t.glass, 4, 3, gw - 8, 15, t.text, 0.10) }
     if t.glass { c.text(name, 9 * u, 4 * u, 8 * u, 600, t.accent, 1.0, 0); } else { c.pixel_text(name, 8 * u, 7 * u, u, t.accent) }
@@ -344,6 +405,27 @@ pub fn render(kind: usize, u: i32, t: &Look, d: &Data, bd: Backdrop) -> Canvas {
                 }
             }
         }
+        (6, _) => {
+            let list = d.games.unwrap_or(&[]);
+            head(c, u, t, "Jogos", if list.is_empty() { "" } else { "recentes" }, gw, false);
+            if list.is_empty() {
+                let s = if d.games.is_none() { "Procurando seus jogos..." } else { "Nenhum jogo encontrado neste PC" };
+                c.text(s, 9 * u, 42 * u, 7 * u, 400, t.text, 0.8, 0);
+                return cv;
+            }
+            let on = match d.hover { Some(Spot::Item(i)) => Some(i), _ => None };
+            for (i, g) in list.iter().skip(d.games_from).take(GAMES).enumerate() { cover(c, u, t, 10 + i as i32 * 42, 20, g, on == Some(i)) }
+            // nome de quem está sob o mouse; sem mouse, o primeiro da fila
+            let g = &list[(d.games_from + on.unwrap_or(0)).min(list.len() - 1)];
+            let busy = !d.going.is_empty();
+            let when = if busy { String::new() } else { games::since(g.at, d.unix) };
+            let room = (gw - 24) * u - Canvas::measure(&when, 6 * u, 400);
+            let s = if busy { format!("Abrindo {}...", d.going) } else { g.name.clone() };
+            let l = wrap(&s, 7 * u, room);
+            let s = if l.len() > 1 { format!("{}…", l[0]) } else { l[0].clone() };
+            c.text(&s, 10 * u, 81 * u, 7 * u, 600, if busy || on.is_some() { accent } else { t.text }, 1.0, 0);
+            c.text(&when, (gw - 9) * u, 82 * u, 6 * u, 400, t.text, 0.65, 1);
+        }
         (5, _) => {
             let done = d.tasks.iter().filter(|q| q.0).count();
             let s = if d.tasks.is_empty() { String::new() } else { format!("{done} de {}", d.tasks.len()) };
@@ -371,6 +453,92 @@ pub fn render(kind: usize, u: i32, t: &Look, d: &Data, bd: Backdrop) -> Canvas {
             c.rect(12 * u, 80 * u, u, 7 * u, accent, 1.0);
             c.text("Nova tarefa", 20 * u, 78 * u, 13 * u / 2, 600, accent, if hot { 1.0 } else { 0.85 }, 0);
         }
+        (7, _) => {
+            use crate::daily::*;
+            let now = today();
+            let (y, m) = month(now, d.daily.off);
+            let name = MON[m as usize - 1];
+            head(c, u, t, &(name[..1].to_uppercase() + &name[1..]), &y.to_string(), gw, d.hover == Some(Spot::Head));
+            let mid = |c: &mut Canvas, s: &str, x: i32, y: i32, px: i32, w: i32, col: u32, a: f32| { let tw = Canvas::measure(s, px, w); c.text(s, x * u + (15 * u - tw) / 2, y * u, px, w, col, a, 0); };
+            for (i, s) in ["D", "S", "T", "Q", "Q", "S", "S"].iter().enumerate() { mid(c, s, 8 + i as i32 * 15, 20, 11 * u / 2, 600, accent, 0.8) }
+            let events: Vec<(Day, String)> = d.reminders.iter().map(|r| { let (q, h, m) = from_unix(r.0); (q, format!("{h:02}:{m:02} {}", r.1)) }).collect();
+            let mut foot = None;
+            for i in 0..42 {
+                let Some(q) = cell(now, d.daily.off, i) else { continue };
+                let (cx, cy) = (8 + i as i32 % 7 * 15, 29 + i as i32 / 7 * 10);
+                let (own, hot) = (q == now, d.hover == Some(Spot::Item(i)));
+                let busy = events.iter().filter(|e| e.0 == q).count();
+                if own { line(c, u, glass, cx + 2, cy, 11, 10, accent, 1.0) } else if hot { line(c, u, glass, cx + 2, cy, 11, 10, t.text, 0.18) }
+                mid(c, &q.2.to_string(), cx, cy, 6 * u, if own || busy > 0 { 600 } else { 400 }, if own { t.panel } else if busy > 0 { accent } else { t.text }, if q < now { 0.45 } else { 1.0 });
+                if busy > 0 && !own { c.rect((cx + 6) * u, (cy + 9) * u, 3 * u, u, accent, 1.0) }
+                if hot { foot = Some(events.iter().find(|e| e.0 == q).map_or_else(|| format!("Anotar no dia {}", q.2), |e| if busy > 1 { format!("{} (+{})", e.1, busy - 1) } else { e.1.clone() })) }
+            }
+            // sem o mouse, mostra o próximo compromisso
+            let s = foot.or_else(|| events.first().map(|e| if e.0 == now { e.1.clone() } else { format!("{}/{} {}", e.0.2, e.0.1, e.1) })).unwrap_or_else(|| "Clique num dia para anotar".into());
+            c.text(&crate::notch::fit(&s, 6 * u, 400, (gw - 18) * u), 9 * u, 93 * u, 6 * u, 400, t.text, 0.8, 0);
+        }
+        (8, _) => {
+            let f = &d.daily.focus;
+            let l = f.left(d.unix);
+            let s = format!("{:02}:{:02}", l / 60, l % 60);
+            if glass { c.text(&s, 10 * u, 2 * u, 22 * u, 600, t.text, 1.0, 0); } else { c.pixel_text(&s, 9 * u, 10 * u, 2 * u, t.text) }
+            for (i, x) in [(0, 74), (1, 96)] {
+                let hot = d.hover == Some(Spot::Item(i));
+                let main = i == 0;
+                let r = if glass { 9.0 * u as f32 } else { 0.0 };
+                c.round((x * u) as f32, (8 * u) as f32, (18 * u) as f32, (18 * u) as f32, r, |_, _| if main { (if hot { mix(accent, 0xFFFFFF, 0.25) } else { accent }, 1.0) } else { (t.text, if hot { 0.28 } else { 0.14 }) });
+                let ink = if main { t.panel } else { t.text };
+                if !main { for j in 0..7 { for q in [j, 6 - j] { c.rect((x + 6 + q) * u, (14 + j) * u, u, u, ink, 0.9) } } }
+                else if f.on { for q in [6, 10] { c.rect((x + q) * u, 13 * u, 2 * u, 8 * u, ink, 1.0) } }
+                else { for j in 0..9 { let w = 5 - (j - 4i32).abs(); c.rect((x + 7) * u, (13 + j) * u - u / 2, w * u, u, ink, 1.0) } }
+            }
+            let s = if f.rest { "Pausa".to_string() } else { format!("Foco de {} min", f.len) };
+            let hot = d.hover == Some(Spot::Head) && !f.started(d.unix);
+            c.text(&s, 10 * u, 28 * u, 6 * u, 600, accent, 1.0, 0);
+            let n = if hot { "trocar tempo".to_string() } else if f.done > 0 { format!("{} hoje", f.done) } else { String::new() };
+            c.text(&n, (gw - 9) * u, 28 * u, 11 * u / 2, 400, t.text, 0.7, 1);
+            let k = 1.0 - l as f32 / f.total() as f32;
+            if glass {
+                c.round(10.0 * u as f32, 41.0 * u as f32, 101.0 * u as f32, 3.0 * u as f32, 1.5 * u as f32, |_, _| (t.text, 0.18));
+                if k > 0.0 { c.round(10.0 * u as f32, 41.0 * u as f32, (101.0 * k).max(3.0) * u as f32, 3.0 * u as f32, 1.5 * u as f32, |_, _| (accent, 1.0)) }
+            } else { for i in 0..25 { c.rect((10 + i * 4) * u, 40 * u, 3 * u, 4 * u, if (i as f32) < k * 25.0 { accent } else { t.text }, if (i as f32) < k * 25.0 { 1.0 } else { 0.16 }) } }
+        }
+        (9, _) => {
+            head(c, u, t, "Notas", &if d.stickies.len() > NOTES { d.stickies.len().to_string() } else { String::new() }, gw, false);
+            if d.stickies.is_empty() { c.text("Anote algo para não esquecer", 9 * u, 40 * u, 7 * u, 400, t.text, 0.7, 0); }
+            for (i, s) in d.stickies.iter().skip(d.daily.note_from).take(NOTES).enumerate() {
+                let y = 20 + i as i32 * 19;
+                let del = d.hover == Some(Spot::Del(i));
+                let hot = del || d.hover == Some(Spot::Item(i));
+                line(c, u, glass, 6, y, gw - 12, 18, t.text, if hot { 0.16 } else { 0.07 });
+                c.rect(6 * u, y * u, 2 * u, 18 * u, [accent, t.border, mix(accent, t.border, 0.5)][(d.daily.note_from + i) % 3], 1.0);
+                let l = wrap(s, 6 * u, (if hot { 88 } else { 98 }) * u);
+                let y0 = if l.len() == 1 { y + 5 } else { y + 1 };
+                for (j, q) in l.iter().enumerate() { c.text(q, 12 * u, (y0 + j as i32 * 8) * u, 6 * u, 400, t.text, 1.0, 0); }
+                if hot { for p in 0..5 { for q in [p, 4 - p] { c.rect((106 + p) * u, (y + 7 + q) * u, u, u, if del { 0xFF6B6B } else { t.text }, if del { 1.0 } else { 0.5 }) } } }
+            }
+            let hot = d.hover == Some(Spot::Add);
+            if hot { line(c, u, glass, 4, 78, gw - 8, 13, t.text, 0.10) }
+            c.rect(9 * u, 84 * u, 7 * u, u, accent, 1.0);
+            c.rect(12 * u, 81 * u, u, 7 * u, accent, 1.0);
+            c.text("Nova nota", 20 * u, 79 * u, 13 * u / 2, 600, accent, if hot { 1.0 } else { 0.85 }, 0);
+        }
+        (10, _) => {
+            let list: Vec<(&str, u8)> = d.pc.map(|p| ("Este PC", p)).into_iter().chain(d.daily.power.iter().map(|p| (p.name.as_str(), p.pct))).take(3).collect();
+            if list.is_empty() { c.text("Nenhuma bateria por perto", 9 * u, 20 * u, 7 * u, 400, t.text, 0.8, 0); }
+            let y0 = [21, 21, 14, 8][list.len()];
+            for (i, (name, p)) in list.iter().enumerate() {
+                let y = y0 + i as i32 * 13;
+                let col = if *p <= 20 { 0xFF6B6B } else { accent };
+                c.text(&crate::notch::fit(name, 13 * u / 2, 600, 50 * u), 9 * u, (y - 1) * u, 13 * u / 2, 600, t.text, 0.9, 0);
+                // pilha: corpo, polo e carga
+                let (bx, bw) = (62, 24);
+                line(c, u, glass, bx, y, bw, 9, t.text, 0.22);
+                c.rect((bx + bw) * u, (y + 3) * u, u, 3 * u, t.text, 0.4);
+                c.rect((bx + 1) * u, (y + 1) * u, (((bw - 2) * u * *p as i32) / 100).max(u), 7 * u, col, 1.0);
+                c.text(&format!("{p}%"), (gw - 9) * u, (y - 1) * u, 13 * u / 2, 600, if *p <= 20 { col } else { t.text }, 1.0, 1);
+            }
+        }
         _ => {
             for (i, (name, v)) in [("CPU", Some(d.stats.cpu)), ("RAM", Some(d.stats.ram)), ("GPU", d.stats.gpu)].into_iter().enumerate() {
                 let y = 9 + i as i32 * 13;
@@ -396,4 +564,32 @@ pub fn render(kind: usize, u: i32, t: &Look, d: &Data, bd: Backdrop) -> Canvas {
         }
     }
     cv
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Amostra dos widgets do dia a dia: cargo test amostra_dia -- --ignored
+    #[test]
+    #[ignore]
+    fn amostra_dia() {
+        use crate::daily::*;
+        let now = to_unix(today(), 8, 0);
+        let mut daily = Daily { power: vec![Power { name: "Fone da sala".into(), pct: 15 }, Power { name: "Controle".into(), pct: 72 }], ..Default::default() };
+        daily.focus.toggle(now - 500);
+        let rem = [(to_unix(today(), 14, 30), "Dentista".to_string()), (now + 3 * 86400, "Pagar a internet".to_string())];
+        let st = ["Senha do Wi-Fi está na geladeira".to_string(), "Ideias de presente: livro de receitas, caneca de pixel art, plantas pequenas".into(), "Ligar para a oficina".into()];
+        for (g, glass) in [false, true].into_iter().enumerate() {
+            let k = Look { glass, ..crate::config::Config::default().look() };
+            let mut all = Canvas::new(1000, 230);
+            let mut x = 4;
+            for (kind, hover) in [(7, Some(Spot::Item(33))), (8, None), (9, Some(Spot::Item(1))), (10, None)] {
+                let d = Data { news: None, from: 0, photos: &Default::default(), topic: 0, unix: now, rates: &[], coins: [0; 3], tasks: &[], task_from: 0, games: None, games_from: 0, going: "", hover, now: Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 }, weather: None, city: "", stats: Default::default(), daily: &daily, reminders: &rem, stickies: &st, pc: Some(84) };
+                let c = render(kind, 2, &k, &d, None);
+                for j in 0..c.h { for i in 0..c.w { all.px[((j + 4) * all.w + x + i) as usize] = c.px[(j * c.w + i) as usize] } }
+                x += c.w + 8;
+            }
+            crate::canvas::dump(&all, &format!("mywin-dia{g}"));
+        }
+    }
 }

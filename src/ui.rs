@@ -11,20 +11,20 @@ use windows_sys::Win32::Foundation::HWND;
 
 pub const W: i32 = 900;
 pub const H: i32 = 600;
-const PAGES: [&str; 7] = ["Temas", "Estilo", "Widgets", "Barra", "Janelas", "Notch", "Geral"];
+const PAGES: [&str; 8] = ["Temas", "Estilo", "Widgets", "Barra", "Janelas", "Notch", "Extras", "Geral"];
 const X: i32 = 196;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Act {
     Page(usize), Cmd(usize), Slide(usize), Sv, Hue, Color(usize), SaveStyle, UseStyle(usize), DelStyle(usize),
-    City, Auto, AddApp, PinSel(usize), PinMove(i32), PinDel, Quit,
+    City, Auto, AddApp, Site, NewLayout, Layout(usize), DelLayout(usize), PinSel(usize), PinMove(i32), PinDel, Quit,
 }
 type R = [i32; 4];
 
 pub struct Panel {
     pub hwnd: HWND, pub page: usize, pub hover: Option<Act>, pub drag: Option<(Act, R)>, pub sel: usize, pub pin: usize,
     pub hsv: (f32, f32, f32), pub cv: Canvas, pub hits: Vec<(R, Act)>, pub dpi: u32, thumbs: Vec<Img>, look: Look,
-    vals: HashMap<(u8, Act), f32>, pub dt: f32, pub moving: bool, pub enter: f32, cache: Vec<Vec<u32>>,
+    vals: HashMap<(u8, Act), f32>, pub dt: f32, pub moving: bool, pub enter: f32, pub fresh: Option<String>, pub keys: u8, cache: Vec<Vec<u32>>,
 }
 
 pub fn hsv(h: f32, s: f32, v: f32) -> u32 {
@@ -45,7 +45,7 @@ impl Panel {
     pub fn new(hwnd: HWND, dpi: u32, look: Look) -> Self {
         let thumbs = (0..THEMES.len()).map(|i| { let s = Scene::new(i, 456, 256); let mut im = Img::new(456, 256); s.render(4.3, &mut im); im }).collect();
         let d = |v: i32| v * dpi as i32 / 96;
-        Panel { hwnd, page: 0, hover: None, drag: None, sel: 2, pin: 0, hsv: to_hsv(look.accent), cv: Canvas::new(d(W), d(H)), hits: vec![], dpi, thumbs, look, vals: HashMap::new(), dt: 0.0, moving: false, enter: 0.0, cache: vec![vec![]; THEMES.len()] }
+        Panel { hwnd, page: 0, hover: None, drag: None, sel: 2, pin: 0, hsv: to_hsv(look.accent), cv: Canvas::new(d(W), d(H)), hits: vec![], dpi, thumbs, look, vals: HashMap::new(), dt: 0.0, moving: false, enter: 0.0, fresh: None, keys: 0, cache: vec![vec![]; THEMES.len()] }
     }
     pub fn d(&self, v: i32) -> i32 { v * self.dpi as i32 / 96 }
     pub fn at(&self, x: i32, y: i32) -> Option<(Act, R)> {
@@ -197,7 +197,7 @@ impl Panel {
         }
         self.text(24, H - 34, 11, 400, "As mudanças valem na hora", TXT, 0.45);
         self.text(X, 20, 24, 600, PAGES[self.page], TXT, 1.0);
-        match self.page { 0 => self.themes(cfg), 1 => self.style(cfg, data), 2 => self.widgets(cfg), 3 => self.bar(cfg, icons), 4 => self.windows(cfg), 5 => self.notch(cfg), _ => self.general(cfg, auto) }
+        match self.page { 0 => self.themes(cfg), 1 => self.style(cfg, data), 2 => self.widgets(cfg), 3 => self.bar(cfg, icons), 4 => self.windows(cfg), 5 => self.notch(cfg), 6 => self.extras(cfg), _ => self.general(cfg, auto) }
         // a página entra subindo e ganhando opacidade
         self.moving |= ease(&mut self.enter, 1.0, self.dt, 12.0, 0.01);
         if self.enter < 1.0 {
@@ -306,17 +306,17 @@ impl Panel {
     }
 
     fn widgets(&mut self, cfg: &Config) {
-        for (i, n) in NAMES.iter().enumerate() { self.half(X + (i as i32 / 3) * 345, 64 + (i as i32 % 3) * 52, 335, n, Act::Cmd(300 + i), cfg.widgets[i]) }
-        self.label(X, 232, "TAMANHO");
-        self.seg(X, 252, 100, &[("Mini", Act::Cmd(601), cfg.size == 1), ("Normal", Act::Cmd(602), cfg.size == 2), ("Grande", Act::Cmd(603), cfg.size == 3), ("Gigante", Act::Cmd(604), cfg.size == 4)]);
-        self.toggle(302, "Alinhar ao arrastar", "Os widgets grudam nas margens e uns nos outros", Act::Cmd(402), cfg.snap);
-        self.toggle(354, "Travar posições", "Evita mover sem querer", Act::Cmd(403), cfg.lock);
+        for (i, n) in NAMES.iter().enumerate() { self.half(X + (i as i32 % 4) * 172, 60 + (i as i32 / 4) * 50, 164, n, Act::Cmd(300 + i), cfg.widgets[i]) }
+        self.label(X, 216, "TAMANHO");
+        self.seg(X, 236, 100, &[("Mini", Act::Cmd(601), cfg.size == 1), ("Normal", Act::Cmd(602), cfg.size == 2), ("Grande", Act::Cmd(603), cfg.size == 3), ("Gigante", Act::Cmd(604), cfg.size == 4)]);
+        self.toggle(292, "Alinhar ao arrastar", "Os widgets grudam nas margens e uns nos outros", Act::Cmd(402), cfg.snap);
+        self.toggle(346, "Travar posições", "Evita mover sem querer", Act::Cmd(403), cfg.lock);
         self.boxy([X, 412, 680, 56], 10, 0xFFFFFF, 0.055);
         self.text(X + 16, 420, 14, 600, "Cidade do clima e das notícias", TXT, 1.0);
-        let c = if cfg.city.is_empty() { "Nenhuma. O app só usa a internet depois que você escolher." } else { &cfg.city };
+        let c = if cfg.city.is_empty() { "Nenhuma. O clima só é buscado depois que você escolher." } else { &cfg.city };
         self.text(X + 16, 440, 12, 400, c, TXT, 0.6);
         self.button([X + 540, 423, 124, 34], if cfg.city.is_empty() { "Escolher" } else { "Trocar" }, Act::City, false);
-        self.button([X + 500, 252, 180, 34], "Reorganizar widgets", Act::Cmd(406), false);
+        self.button([X + 500, 239, 180, 34], "Reorganizar widgets", Act::Cmd(406), false);
         self.label(X, 482, "TEMA DAS NOTÍCIAS");
         let opts: Vec<(&str, Act, bool)> = TOPICS.iter().enumerate().map(|(i, s)| (*s, Act::Cmd(610 + i), cfg.topic as usize == i)).collect();
         self.seg(X, 502, 96, &opts);
@@ -348,7 +348,7 @@ impl Panel {
             self.boxy(r, 10, look.accent, 0.35 * v);
             self.boxy(r, 10, 0xFFFFFF, 0.10 * h * (1.0 - v));
             let key = if p.exe.is_empty() { &p.path } else { &p.exe };
-            let ic = icons.entry(key.clone()).or_insert_with(|| crate::bar::load_icon(&p.exe, &p.path));
+            let ic = icons.entry(key.clone()).or_insert_with(|| crate::bar::load_icon(&p.exe, &p.path, 0));
             let o = if cfg.bar_icons == 4 { 8 } else { 12 };
             let s = self.d(56 - 2 * o);
             let (x, y) = (self.d(r[0] + o), self.d(r[1] + o + 2));
@@ -414,14 +414,54 @@ impl Panel {
         self.toggle(482, "Histórico de copiados", "Guarda os últimos textos copiados, só na memória", Act::Cmd(382), cfg.clip);
     }
 
+    fn extras(&mut self, cfg: &Config) {
+        self.label(X, 66, "BICHINHO EM CIMA DA BARRA");
+        let opts: Vec<(&str, Act, bool)> = crate::pet::NAMES.iter().enumerate().map(|(i, s)| (*s, Act::Cmd(620 + i), cfg.pet as usize == i)).collect();
+        self.seg(X, 86, 110, &opts);
+        self.toggle(130, "Também com janela maximizada", "Ele passeia por cima da parte de baixo da janela", Act::Cmd(624), cfg.pet_over);
+        self.label(X, 196, "GRAVAÇÃO DE TELA");
+        self.toggle(216, "Gravar o som do PC", "O microfone não é gravado", Act::Cmd(411), cfg.rec_sound);
+        self.button([X, 272, 170, 36], if crate::rec::on() { "Parar gravação" } else { "Gravar a tela" }, Act::Cmd(412), true);
+        self.text(X + 186, 281, 12, 400, "Ou Ctrl + Alt + R em qualquer lugar. Os vídeos ficam em Vídeos\\MyWin.", TXT, 0.6);
+        self.label(X, 330, "ARRANJOS DE JANELAS");
+        for (i, l) in cfg.layouts.iter().enumerate().take(6) {
+            let r = [X + (i as i32 % 3) * 230, 350 + (i as i32 / 3) * 56, 220, 48];
+            let h = self.hit(r, Act::Layout(i));
+            self.boxy(r, 10, 0xFFFFFF, 0.055 + 0.055 * h);
+            let s: String = l.name.chars().take(22).collect();
+            self.text(r[0] + 14, r[1] + 6, 14, 600, &s, TXT, 1.0);
+            let n = if l.slots.len() == 1 { "1 janela".to_string() } else { format!("{} janelas", l.slots.len()) };
+            self.text(r[0] + 14, r[1] + 26, 11, 400, &if h > 0.5 { "abrir e arrumar".to_string() } else { n }, TXT, 0.6);
+            let x = [r[0] + 190, r[1] + 13, 22, 22];
+            let hx = self.hit(x, Act::DelLayout(i));
+            self.boxy(x, 11, mix(0x000000, 0xE5534B, hx), 0.25 + 0.6 * hx);
+            self.mid([x[0], x[1] - 1, 22, 22], 13, 600, "×", 0xFFFFFF, 0.6 + 0.4 * hx);
+        }
+        let y = 350 + (cfg.layouts.len().min(6) as i32 + 2) / 3 * 56;
+        if cfg.layouts.is_empty() { self.text(X, 354, 13, 400, "Deixe seus programas como você gosta e salve. Depois um clique abre e arruma tudo.", TXT, 0.6); }
+        let y = if cfg.layouts.is_empty() { 382 } else { y + 4 };
+        self.button([X, y, 220, 36], "Salvar as janelas de agora", Act::NewLayout, false);
+        if !cfg.layouts.is_empty() { self.text(X + 236, y + 9, 12, 400, "No lançador, digite \"arranjo\" para abrir um deles.", TXT, 0.6); }
+    }
+
     fn general(&mut self, cfg: &Config, auto: bool) {
         self.label(X, 66, "FLUIDEZ DO WALLPAPER (QUADROS POR SEGUNDO)");
         self.seg(X, 86, 100, &[("8, mais leve", Act::Cmd(508), cfg.fps == 8), ("12", Act::Cmd(512), cfg.fps == 12), ("15", Act::Cmd(515), cfg.fps == 15), ("24", Act::Cmd(524), cfg.fps == 24)]);
         self.toggle(138, "Economizar na bateria", "Limita a animação a 5 quadros por segundo fora da tomada", Act::Cmd(401), cfg.battery);
-        self.toggle(190, "Iniciar com o Windows", "", Act::Auto, auto);
-        self.toggle(242, "Animações", "Desligue para a interface mudar sem transições", Act::Cmd(342), cfg.anim);
-        self.button([X, 312, 150, 36], "Fechar o MyWin", Act::Quit, false);
-        self.text(X, 360, 12, 400, "Ao fechar, a barra e o wallpaper do Windows voltam como estavam.", TXT, 0.6);
+        self.half(X, 190, 334, "Iniciar com o Windows", Act::Auto, auto);
+        self.half(X + 346, 190, 334, "Animações", Act::Cmd(342), cfg.anim);
+        self.toggle(242, "Modo jogo", "Com um jogo na frente, pausa o wallpaper e as buscas e segura os avisos", Act::Cmd(407), cfg.game_mode);
+        self.toggle(294, "Avisar de versão nova", "Confere no GitHub algumas vezes por dia; nada é baixado sozinho", Act::Cmd(408), cfg.updates);
+        let s = match self.keys { 1 => "Alt + Espaço abre a busca de apps, jogos, arquivos e contas", 2 => "Ctrl + Alt + Espaço abre a busca (outro programa já usa Alt + Espaço)", _ => "Um atalho abre a busca de apps, jogos, arquivos e contas" };
+        self.toggle(346, "Lançador rápido", s, Act::Cmd(409), cfg.finder);
+        let (now, new) = (crate::update::NOW, self.fresh.clone());
+        let r = [X + 300, 416, 380, 36];
+        match new {
+            Some(v) => { let s = format!("Você tem a {now}. Saiu a {v}!"); self.text(r[0], 425, 13, 600, &s, TXT, 1.0); self.button([X + 540, 416, 140, 36], "Baixar no site", Act::Site, true) }
+            None => { let s = format!("MyWin {now}"); self.text(X + 170, 425, 13, 400, &s, TXT, 0.6); }
+        }
+        self.button([X, 416, 150, 36], "Fechar o MyWin", Act::Quit, false);
+        self.text(X, 464, 12, 400, "Ao fechar, a barra e o wallpaper do Windows voltam como estavam.", TXT, 0.6);
     }
 }
 

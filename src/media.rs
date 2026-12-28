@@ -18,14 +18,35 @@ pub static ON: AtomicBool = AtomicBool::new(false);
 pub static NOW: Mutex<Option<Media>> = Mutex::new(None);
 
 #[derive(Clone, Default)]
-pub struct Media { pub title: String, pub artist: String, pub playing: bool, pos: f64, pub len: f64, at: u64, pub art: Option<Arc<Vec<u32>>> }
+pub struct Media { /** música de verdade, e não filme, série ou vídeo */ pub music: bool, pub title: String, pub artist: String, pub playing: bool, pos: f64, pub len: f64, at: u64, pub art: Option<Arc<Vec<u32>>> }
 impl Media {
     /// Segundos tocados, contando o tempo desde a última leitura.
     pub fn secs(&self) -> f64 {
         let t = if self.playing { (unsafe { GetTickCount64() } - self.at) as f64 / 1000.0 } else { 0.0 };
         (self.pos + t).clamp(0.0, self.len.max(0.0))
     }
+    /// Quem publicou. Sem essa informação o navegador manda só o endereço do site, que não interessa mostrar.
+    pub fn by(&self) -> &str { if site(&self.artist) { "Vídeo no navegador" } else { &self.artist } }
     pub fn frac(&self) -> f32 { if self.len > 0.0 { (self.secs() / self.len) as f32 } else { 0.0 } }
+}
+fn site(artist: &str) -> bool { !artist.contains(' ') && artist.split('.').count() > 1 && artist.split('.').all(|p| !p.is_empty()) && artist.rsplit('.').next().is_some_and(|t| t.len() >= 2 && t.chars().all(|c| c.is_ascii_alphabetic())) }
+/// "1x4", "S01E04", "T2 E5"
+fn episode(title: &str) -> bool {
+    let num = |s: &str| !s.is_empty() && s.len() <= 3 && s.bytes().all(|b| b.is_ascii_digit());
+    let words: Vec<String> = title.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_string).collect();
+    let mark = |w: &str| w.split_once('x').is_some_and(|(a, b)| num(a) && num(b)) || w.strip_prefix(['s', 't']).and_then(|r| r.split_once('e')).is_some_and(|(a, b)| num(a) && num(b));
+    words.iter().any(|w| mark(w) || ["episodio", "episódio", "episode", "temporada", "season", "trailer", "dublado", "legendado"].contains(&w.as_str()))
+        || words.windows(2).any(|p| p[0].strip_prefix(['s', 't']).is_some_and(num) && p[1].strip_prefix('e').is_some_and(num))
+}
+/// O navegador não diz se é música ou vídeo; decide pelas pistas. Na dúvida, não é música.
+fn is_music(app: &str, title: &str, artist: &str, album: &str, len: f64) -> bool {
+    let (app, t, a) = (app.to_lowercase(), title.to_lowercase(), artist.to_lowercase());
+    if ["netflix", "primevideo", "disney", "hbo", "max.", "globoplay", "crunchyroll", "twitch", "stremio", "vlc", "mpc-", "mpv", "zunevideo"].iter().any(|n| app.contains(n)) { return false }
+    if ["spotify", "deezer", "tidal", "applemusic", "itunes", "amazonmusic", "foobar", "winamp", "aimp", "musicbee"].iter().any(|n| app.contains(n)) { return true }
+    if site(artist) || episode(title) { return false }
+    if !album.is_empty() { return true }
+    // sem álbum: duração de música e algum sinal no nome ou no canal
+    (60.0..=720.0).contains(&len) && (a.ends_with(" - topic") || a.ends_with("vevo") || t.contains(" - ") || ["official", "oficial", "clipe", "lyric", "letra", "remix", "feat.", " ft.", "karaok", "acústico", "cover"].iter().any(|n| t.contains(n)))
 }
 #[derive(Clone, Copy)]
 pub enum Cmd { Toggle, Next, Prev, Seek(f64), Wake, Dismiss(u32), Clear }
@@ -183,6 +204,7 @@ fn read(rt: &Rt, m: &Com, old: &Option<Media>, tries: &mut u32) -> Option<Media>
         if playing && (0.0..86400.0).contains(&gone) { md.pos += gone }
         md.pos = md.pos.clamp(0.0, md.len.max(0.0));
     }
+    md.music = is_music(&rt.text(&s, 6), &md.title, &md.artist, &rt.text(&props, 10), md.len);
     let same = old.as_ref().filter(|o| o.title == md.title && o.artist == md.artist);
     if same.is_none() { *tries = 4 }
     md.art = same.and_then(|o| o.art.clone());
@@ -235,7 +257,7 @@ pub fn start(main: isize, msg: u32) -> Sender<Cmd> {
             let new = read(&rt, m, &old, &mut tries);
             let changed = match (&old, &new) {
                 (None, None) => false,
-                (Some(a), Some(b)) => a.title != b.title || a.artist != b.artist || a.playing != b.playing || a.art.is_some() != b.art.is_some() || (a.len - b.len).abs() > 0.5 || (a.secs() - b.secs()).abs() > 1.5
+                (Some(a), Some(b)) => a.title != b.title || a.artist != b.artist || a.playing != b.playing || a.music != b.music || a.art.is_some() != b.art.is_some() || (a.len - b.len).abs() > 0.5 || (a.secs() - b.secs()).abs() > 1.5
                     || matches!((&a.art, &b.art), (Some(x), Some(y)) if !Arc::ptr_eq(x, y) && x != y),
                 _ => true,
             };
@@ -243,4 +265,22 @@ pub fn start(main: isize, msg: u32) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn musica_ou_video() {
+        let c = "Chrome";
+        for (app, t, a, al, len, want) in [
+            (c, "Rauls: 1x4", "xn--80adalaab0boiodbce7addhh.delivery", "", 3094.0, false),
+            (c, "Série S01E04", "Canal", "", 300.0, false), (c, "Série T2 E5", "Canal", "", 300.0, false),
+            (c, "Um filme inteiro - dublado", "Canal", "", 6000.0, false), (c, "Minha rotina na roça", "Canal", "", 500.0, false),
+            (c, "Aula 3 - Matemática", "Professor", "", 2400.0, false), (c, "Banda - Canção (Clipe Oficial)", "Banda", "", 240.0, true),
+            (c, "Canção", "Banda - Topic", "", 200.0, true), (c, "Canção", "Banda", "Disco", 200.0, true),
+            ("Spotify.exe", "Podcast 1x2", "Alguém", "", 5000.0, true), ("vlc.exe", "Filme - 2020", "", "", 300.0, false),
+        ] { assert_eq!(is_music(app, t, a, al, len), want, "{t}") }
+        assert!(site("www.site.com.br") && !site("Sr. Banda") && !site("Banda") && !site("M.I.A."));
+    }
 }

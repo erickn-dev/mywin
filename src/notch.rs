@@ -13,20 +13,20 @@ use std::collections::HashMap;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum Hot { Prev, Play, Next, Seek, Vol, Mute, Net, Bell, Gear, Tab(usize), Row(usize), Del(usize), Btn(usize), Chan(usize), Quiet(usize), Shot(usize) }
-pub const TABS: [&str; 6] = ["Música", "Notificações", "Volume por app", "Arquivos", "Copiados", "Lembretes"];
+pub enum Hot { Prev, Play, Next, Seek, Vol, Mute, Net, Bell, Gear, Tab(usize), Row(usize), Del(usize), Btn(usize), Chan(usize), Quiet(usize), Out(usize), Pin(usize), Rec, Shot(usize) }
+pub const TABS: [&str; 6] = ["Música", "Notificações", "Som", "Arquivos", "Copiados", "Lembretes"];
 pub const FILES: usize = 3;
 
 #[derive(Clone, Copy, PartialEq)]
-pub enum Event { Volume, Power, Track, Note, Remind, Shot }
+pub enum Event { Volume, Power, Track, Note, Remind, Shot, Update, Rec, Video }
 
 pub struct Notch {
-    pub hwnd: HWND, pub mon: RECT, dpi: u32, real_dpi: u32, soft: bool, dark: bool, line: bool, music: bool, dot: f32, pub hold: u64, w: f32, h: f32, open: f32, mid: f32, glow: HashMap<Hot, f32>, pub tab: usize, slide: f32, turn: f32, pub top: usize, pub msg: (String, String), pub press: Option<(Hot, i32, i32)>, chans: Vec<f32>, vol: f32, seek: f32, bars: [f32; 4], beat: u32,
+    pub hwnd: HWND, pub mon: RECT, dpi: u32, real_dpi: u32, soft: bool, dark: bool, line: bool, music: bool, dot: f32, pub hold: u64, w: f32, h: f32, open: f32, mid: f32, glow: HashMap<Hot, f32>, pub tab: usize, slide: f32, turn: f32, pub top: usize, pub msg: (String, String), pub press: Option<(Hot, i32, i32)>, chans: Vec<f32>, lit: Vec<f32>, vol: f32, seek: f32, bars: [f32; 4], beat: u32,
     pub rect: RECT, hits: Vec<([i32; 4], Hot)>, pub hover: Option<Hot>, pub drag: Option<Hot>, pub big: bool, pub inside: u32, pub outside: u32,
-    pub event: Option<(Event, u64)>, kind: Option<Event>, pub covered: bool, pub hidden: bool, pub moving: bool, pub level: Option<(i32, bool)>, pub power: Option<(u8, bool)>, pub live: bool, sheet: Option<(Canvas, usize)>, pub shot0: usize, pub flash: Option<(usize, f32)>,
+    pub event: Option<(Event, u64)>, kind: Option<Event>, pub covered: bool, pub hidden: bool, pub moving: bool, pub level: Option<(i32, bool)>, pub power: Option<(u8, bool)>, pub live: bool, sheet: Option<(Canvas, usize)>, pub shot0: usize, pub flash: Option<(usize, f32)>, /** segundos de gravação da tela */ pub rec: Option<u64>,
 }
 
-pub struct View<'a> { pub now: &'a Now, pub media: Option<&'a Media>, pub city: Option<String>, pub notes: &'a [Note], pub news: bool, pub mix: &'a [Chan], pub clips: &'a [String], pub clip_on: bool, pub shots: &'a [Shot], pub shelf: &'a [String], pub reminders: &'a [(u64, String)], pub unix: u64, pub icons: u8 }
+pub struct View<'a> { pub now: &'a Now, pub media: Option<&'a Media>, pub city: Option<String>, pub notes: &'a [Note], pub news: bool, pub mix: &'a [Chan], pub outs: &'a [crate::sys::Out], pub fresh: bool, pub clips: &'a [crate::clip::Clip], pub clip_on: bool, pub shots: &'a [Shot], pub shelf: &'a [String], pub reminders: &'a [(u64, String)], pub unix: u64, pub icons: u8 }
 
 const OPEN: i32 = 500;
 const STRIP: i32 = 56;
@@ -40,7 +40,7 @@ const PILL: (i32, i32) = (284, 40);
 
 fn time(s: f64) -> String { let s = s as i64; if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) } }
 /// Encurta com reticências até caber.
-fn fit(s: &str, px: i32, weight: i32, max: i32) -> String {
+pub fn fit(s: &str, px: i32, weight: i32, max: i32) -> String {
     type Fits = HashMap<(String, i32, i32, i32), String>;
     thread_local!(static SEEN: RefCell<Fits> = RefCell::new(HashMap::new()));
     // medir texto é caro e o quadro se repete muito durante a animação
@@ -64,8 +64,8 @@ fn cut(s: &str, px: i32, weight: i32, max: i32) -> String {
 
 impl Notch {
     pub fn new(hwnd: HWND, mon: RECT, dpi: u32) -> Self {
-        Notch { hwnd, mon, dpi, real_dpi: dpi, soft: false, dark: true, line: true, music: true, dot: 0.0, hold: 0, w: 40.0, h: 0.0, open: 0.0, mid: 0.0, glow: HashMap::new(), tab: 0, slide: 0.0, turn: 1.0, top: 0, msg: Default::default(), press: None, chans: vec![], vol: 0.0, seek: 0.0, bars: [0.2; 4], beat: 0, rect: mon, hits: vec![], hover: None, drag: None,
-            big: false, inside: 0, outside: 0, event: None, kind: None, covered: false, hidden: false, moving: true, level: None, power: None, live: false, sheet: None, shot0: 0, flash: None }
+        Notch { hwnd, mon, dpi, real_dpi: dpi, soft: false, dark: true, line: true, music: true, dot: 0.0, hold: 0, w: 40.0, h: 0.0, open: 0.0, mid: 0.0, glow: HashMap::new(), tab: 0, slide: 0.0, turn: 1.0, top: 0, msg: Default::default(), press: None, chans: vec![], lit: vec![], vol: 0.0, seek: 0.0, bars: [0.2; 4], beat: 0, rect: mon, hits: vec![], hover: None, drag: None,
+            big: false, inside: 0, outside: 0, event: None, kind: None, covered: false, hidden: false, moving: true, level: None, power: None, live: false, sheet: None, shot0: 0, flash: None, rec: None }
     }
     /// Aparência própria da notch, separada do visual geral.
     pub fn setup(&mut self, c: &crate::config::Config) {
@@ -80,7 +80,7 @@ impl Notch {
     /// Posição ao longo de um controle, mesmo com o mouse já fora dele.
     pub fn along(&self, h: Hot, sx: i32) -> f32 { self.hits.iter().find(|q| q.1 == h).map_or(0.0, |q| ((sx - self.rect.left - q.0[0]) as f32 / q.0[2] as f32).clamp(0.0, 1.0)) }
     pub fn over(&self, sx: i32, sy: i32) -> bool { sx >= self.rect.left - 2 && sx < self.rect.right + 2 && sy < self.rect.bottom + 4 && sy >= self.mon.top }
-    pub fn pill(&self) -> bool { !self.big && (self.event.is_some() || (self.live && self.music && !self.covered)) }
+    pub fn pill(&self) -> bool { !self.big && (self.event.is_some() || self.rec.is_some() || (self.live && self.music && !self.covered)) }
     pub fn go(&mut self, tab: usize) { if tab != self.tab { self.tab = tab; self.turn = 0.0; self.top = 0; self.shot0 = 0; self.chans.clear(); self.hover = None } }
     /// Já abre na aba, sem animar a troca.
     pub fn jump(&mut self, tab: usize) { self.go(tab); self.turn = 1.0; self.slide = tab as f32 }
@@ -94,7 +94,7 @@ impl Notch {
         let dpi = self.dpi as i32;
         let d = |x: i32| x * dpi / 96;
         let pill = self.pill();
-        if let Some((e, _)) = self.event { self.kind = Some(e) } else if self.live && pill { self.kind = Some(Event::Track) }
+        if let Some((e, _)) = self.event { self.kind = Some(e) } else if self.rec.is_some() { self.kind = Some(Event::Rec) } else if self.live && pill { self.kind = Some(Event::Track) }
         let to = if self.hidden { (d(90), 0) } else if self.big { (d(OPEN), d(tall(self.tab))) } else if pill { (d(PILL.0), d(PILL.1)) } else { (d(108), if self.line { d(5) } else { 0 }) };
         self.moving = false;
         let rate = if self.big { 15.0 } else { 13.0 };
@@ -112,6 +112,8 @@ impl Notch {
         if let Some((_, t)) = &mut self.flash { *t -= dt / 1.4; self.moving = true; if *t <= 0.0 { self.flash = None } }
         if self.tab == 2 {
             self.chans.resize(v.mix.len(), 0.0);
+            self.lit.resize(v.outs.len(), 0.0);
+            for (c, o) in self.lit.iter_mut().zip(v.outs) { self.moving |= ease(c, flag(o.on), dt, 14.0, 0.01) }
             for (c, m) in self.chans.iter_mut().zip(v.mix) { self.moving |= ease(c, if m.mute { 0.0 } else { m.vol }, dt, 18.0, 0.003) }
         }
         let playing = v.media.is_some_and(|m| m.playing);
@@ -231,12 +233,19 @@ impl Notch {
                 line(cv, if ac { "Carregando" } else if p <= 20 { "Bateria fraca" } else { "Na bateria" }, x + d(50), d(150), k.text, a);
                 cv.text(&format!("{p}%"), x + pw - d(20), m - d(10), d(13), 600, c, a, 1);
             }
+            Some(Event::Rec) => {
+                let on = 0.55 + 0.45 * ((self.beat as f32) * 0.3).sin().abs();
+                let s = d(12) as f32;
+                cv.round((x + d(28)) as f32 - s / 2.0, m as f32 - s / 2.0, s, s, if k.glass { s / 2.0 } else { 0.0 }, |_, _| (0xFF453A, on * a));
+                line(cv, "Gravando a tela", x + d(50), d(150), k.text, a);
+                cv.text(&time(self.rec.unwrap_or(0) as f64), x + pw - d(20), m - d(10), d(13), 600, k.accent, a, 1);
+            }
             Some(Event::Shot) => {
                 if let Some(s) = v.shots.first() { thumb(cv, s, x + d(14), m - d(14), d(38), d(28), if k.glass { d(6) as f32 } else { 0.0 }, a) }
                 line(cv, "Print pronto para arrastar", x + d(64), pw - d(80), k.text, a);
             }
-            Some(e @ (Event::Note | Event::Remind)) => {
-                tab_icon(cv, if e == Event::Note { 1 } else { 5 }, (x + d(28)) as f32, m as f32, d(19) as f32, k.accent, a);
+            Some(e @ (Event::Note | Event::Remind | Event::Update | Event::Video)) => {
+                tab_icon(cv, match e { Event::Note => 1, Event::Update => 20, Event::Video => 21, _ => 5 }, (x + d(28)) as f32, m as f32, d(19) as f32, k.accent, a);
                 let s = if self.msg.1.is_empty() { self.msg.0.clone() } else { format!("{}: {}", self.msg.0, self.msg.1) };
                 line(cv, &s, x + d(50), pw - d(72), k.text, a);
             }
@@ -288,8 +297,8 @@ impl Notch {
         let y = ((cv.h - d(tall(self.tab))) as f32 * (1.0 - self.open)) as i32;
         let mut hits = vec![];
         let cy = y + d(28);
-        cv.text(TABS[self.tab], x + d(24), cy - d(11), d(15), 600, k.text, a * self.turn, 0);
-        let first = x + w - d(86) - (TABS.len() as i32 - 1) * d(40);
+        cv.text(if self.tab == 0 && v.media.is_some_and(|m| !m.music) { "Vídeo" } else { TABS[self.tab] }, x + d(24), cy - d(11), d(15), 600, k.text, a * self.turn, 0);
+        let first = x + w - d(126) - (TABS.len() as i32 - 1) * d(40);
         self.chip(cv, first - d(17) + (self.slide * d(40) as f32).round() as i32, cy - d(16), d(34), d(32), 10, k.accent, a);
         for i in 0..TABS.len() {
             let g = self.glow.get(&Hot::Tab(i)).copied().unwrap_or(0.0);
@@ -300,9 +309,15 @@ impl Notch {
             if i == 1 && self.dot > 0.0 { let s = d(7) as f32 * self.dot; cv.round((cx + d(9)) as f32 - s / 2.0, (cy - d(9)) as f32 - s / 2.0, s, s, if k.glass { s / 2.0 } else { 0.0 }, |_, _| (mix(k.accent, 0xFF5A4A, near), a)) }
             hits.push(([cx - d(20), y, d(40), d(STRIP)], Hot::Tab(i)));
         }
+        // gravar a tela: bolinha; gravando, quadrado para parar
+        let (rx, g, on) = (x + w - d(80), self.glow.get(&Hot::Rec).copied().unwrap_or(0.0), self.rec.is_some());
+        if g > 0.0 { self.chip(cv, rx - d(17), cy - d(16), d(34), d(32), 10, k.text, 0.10 * g * a) }
+        cv.glyph(rx as f32, cy as f32, d(19) as f32, if on { 0xFF453A } else { mix(k.text, 0xFF453A, g) }, a * if on { 1.0 } else { 0.66 + 0.34 * g }, |a, b| { let (dx, dy) = (a - 12.0, b - 12.0); let r = dx.hypot(dy); if on { dx.abs().max(dy.abs()) < 6.5 } else { r < 5.0 || (r > 7.8 && r < 9.8) } });
+        hits.push(([rx - d(20), y, d(40), d(STRIP)], Hot::Rec));
         let (gx, g) = (x + w - d(36), self.glow.get(&Hot::Gear).copied().unwrap_or(0.0));
         if g > 0.0 { self.chip(cv, gx - d(17), cy - d(16), d(34), d(32), 10, k.text, 0.10 * g * a) }
         cv.glyph(gx as f32, cy as f32, d(19) as f32, k.text, a * (0.66 + 0.34 * g), |a, b| { let (dx, dy) = (a - 12.0, b - 12.0); let r = dx.hypot(dy); let t = (dy.atan2(dx) * 8.0).cos(); r > 3.4 && r < if t > 0.0 { 9.6 } else { 7.3 } });
+        if v.fresh { let s = d(7) as f32; cv.round((gx + d(7)) as f32, (cy - d(12)) as f32, s, s, if k.glass { s / 2.0 } else { 0.0 }, |_, _| (k.accent, a)) }
         hits.push(([gx - d(20), y, d(40), d(STRIP)], Hot::Gear));
         cv.rect(x + d(24), y + d(STRIP) - 1, w - d(48), d(1).max(1), k.text, 0.10 * a);
         let y = y + d(STRIP);
@@ -316,7 +331,7 @@ impl Notch {
     /// Ícone com transparência, para acompanhar a entrada da aba.
     fn app_icon(&self, cv: &mut Canvas, icons: &mut HashMap<String, Icon>, exe: &str, path: &str, name: &str, x: i32, y: i32, s: i32, mode: u8, k: &Look, a: f32) {
         let key = if exe.is_empty() { path } else { exe };
-        let ic = icons.entry(key.to_string()).or_insert_with(|| load_icon(exe, path));
+        let ic = icons.entry(key.to_string()).or_insert_with(|| load_icon(exe, path, 0));
         let mut t = Canvas::new(s + 6, s + 8);
         tile(&mut t, ic, name, 3, 3, s, mode, k, 0.0);
         for j in 0..t.h { for i in 0..t.w {
@@ -361,7 +376,7 @@ impl Notch {
         }
         let y = if strip { y + d(ROW) * 2 } else { y };
         let top = self.top.min(count.saturating_sub(rows));
-        let empty = match self.tab { 1 => "Nenhuma notificação", 2 => "Nenhum app usando som", 3 => "Arraste arquivos até aqui para guardar", 4 if !v.clip_on => "Desligado: nada do que você copia é guardado", 4 => "Copie um texto e ele aparece aqui", _ => "Escolha um tempo abaixo para criar" };
+        let empty = match self.tab { 1 => "Nenhuma notificação", 2 => "Nenhum app usando som", 3 => "Arraste arquivos até aqui para guardar", 4 if !v.clip_on => "Desligado: nada do que você copia é guardado", 4 => "O que você copiar aparece aqui", _ => "Escolha um tempo abaixo para criar" };
         if count == 0 && strip {
             let s = if v.clip_on { "Clique num print para copiar, ou arraste para qualquer app" } else { "Histórico de textos desligado; os prints aparecem assim mesmo" };
             cv.text(s, x + d(24), y + d(16), d(13), 400, k.text, 0.6 * a, 0);
@@ -391,21 +406,29 @@ impl Notch {
                 hits.push(([rx + rw - d(32), m - d(16), d(32), d(32)], q));
                 continue;
             }
-            let g = gl(Hot::Row(i)).max(gl(Hot::Del(i)));
+            let g = gl(Hot::Row(i)).max(gl(Hot::Del(i))).max(gl(Hot::Pin(i)));
             self.chip(cv, rx, ry, rw, rh, 12, k.text, (0.06 + 0.07 * g) * a);
             let (title, sub, right) = match self.tab {
                 1 => { let q = &v.notes[i]; (if q.title.is_empty() { q.app.clone() } else { q.title.clone() }, if q.body.is_empty() { q.app.clone() } else { format!("{}: {}", q.app, q.body) }, String::new()) }
                 3 => { let p = std::path::Path::new(&v.shelf[i]); (p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), p.parent().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(), String::new()) }
-                4 => (v.clips[i].clone(), String::new(), String::new()),
-                _ => { let (t, s) = &v.reminders[i]; let l = t.saturating_sub(v.unix).div_ceil(60); (s.clone(), String::new(), if l >= 60 { format!("em {} h {:02}", l / 60, l % 60) } else { format!("em {l} min") }) }
+                4 => { let c = &v.clips[i]; (c.text.clone(), if c.img.is_some() { "clique para copiar de novo".into() } else { String::new() }, String::new()) }
+                _ => { let (t, s) = &v.reminders[i]; (s.clone(), String::new(), crate::daily::when(*t, v.unix)) }
             };
             let mut tx = rx + d(16);
             if self.tab == 3 { self.app_icon(cv, icons, "", &v.shelf[i], &title, rx + d(9), m - d(13), d(26), 3, k, a); tx = rx + d(48) }
-            let room = rx + rw - d(42) - tx - if right.is_empty() { 0 } else { d(76) };
+            if let (4, Some(p)) = (self.tab, v.clips[i.min(v.clips.len().max(1) - 1)..].first().and_then(|c| c.img.as_ref())) { thumb(cv, &p.shot, rx + d(7), m - d(14), d(38), d(28), if k.glass { d(6) as f32 } else { 0.0 }, a); tx = rx + d(56) }
+            let room = rx + rw - d(42) - tx - if self.tab == 4 { d(30) } else if right.is_empty() { 0 } else { d(76) };
             let s = fit(&title, d(13), 600, room);
             cv.text(&s, tx, if sub.is_empty() { m - d(10) } else { m - d(18) }, d(13), if self.tab == 4 { 400 } else { 600 }, k.text, a, 0);
             if !sub.is_empty() { let s = fit(&sub, d(11), 400, room); cv.text(&s, tx, m + d(1), d(11), 400, k.text, 0.62 * a, 0); }
             if !right.is_empty() { cv.text(&right, rx + rw - d(42), m - d(9), d(12), 400, k.accent, a, 1); }
+            // tachinha: item fixado não some e fica salvo
+            let pinable = self.tab == 4 && v.clips[i].img.is_none();
+            if pinable {
+                let (on, gp) = (flag(v.clips[i].pin), gl(Hot::Pin(i)));
+                cv.glyph((rx + rw - d(50)) as f32, m as f32, d(17) as f32, mix(k.text, k.accent, on.max(gp)), a * on.max(0.25 + 0.65 * g).max(gp), |p, q| { let dx = (p - 12.0).abs(); (q > 3.0 && q < 5.4 && dx < 5.0) || ((5.4..12.0).contains(&q) && dx < 3.4) || ((12.0..14.4).contains(&q) && dx < 6.6) || ((14.4..21.5).contains(&q) && dx < 1.1) });
+                hits.push(([rx + rw - d(66), ry, d(28), rh], Hot::Pin(i)));
+            }
             let gd = gl(Hot::Del(i));
             cv.glyph((rx + rw - d(20)) as f32, m as f32, d(14) as f32, mix(k.text, 0xFF453A, gd), a * (0.35 + 0.65 * g), |p, q| { let (p, q) = (p - 12.0, q - 12.0); p.abs() < 8.0 && ((p - q).abs() < 1.9 || (p + q).abs() < 1.9) });
             hits.push(([rx + rw - d(38), ry, d(38), rh], Hot::Del(i)));
@@ -417,8 +440,26 @@ impl Notch {
             let bh = th * rows as i32 / count as i32;
             cv.round((x + w - d(13)) as f32, (t0 + (th - bh) * top as i32 / (count - rows) as i32) as f32, d(3) as f32, bh as f32, if k.glass { 2.0 } else { 0.0 }, |_, _| (k.text, 0.3 * a));
         }
-        let btns: &[&str] = match self.tab { 1 if count > 0 => &["Limpar tudo", "Central do Windows"], 1 => &["Central do Windows"], 2 => &["Ajustes de som"], 3 if count > 0 => &["Esvaziar"], 4 if !v.clip_on => &["Ligar histórico"], 4 if count > 0 => &["Limpar"], 5 => &["5 min", "15 min", "30 min", "1 hora", "2 horas"], _ => &[] };
+        let btns: &[&str] = match self.tab { 1 if count > 0 => &["Limpar tudo", "Central do Windows"], 1 => &["Central do Windows"], 2 => &["Ajustes"], 3 if count > 0 => &["Esvaziar"], 4 if !v.clip_on => &["Ligar histórico"], 4 if count > 0 => &["Buscar", "Limpar"], 5 => &["5 min", "15 min", "30 min", "1 hora", "2 horas"], _ => &[] };
         let mut bx = x + d(24);
+        // saídas de som: a escolhida fica cheia, na cor de destaque
+        if self.tab == 2 && !v.outs.is_empty() {
+            // com muitas, a que está em uso nunca fica de fora
+            let on = v.outs.iter().position(|o| o.on).unwrap_or(0);
+            let from = on.saturating_sub(2);
+            let n = v.outs.len().min(3) as i32;
+            let room = (d(OPEN - 48) - Canvas::measure(btns[0], d(12), 600) - d(30) - n * d(8)) / n;
+            for (i, o) in v.outs.iter().enumerate().skip(from).take(3) {
+                let s = fit(&o.name, d(12), 600, room - d(28));
+                let bw = Canvas::measure(&s, d(12), 600) + d(28);
+                let (g, by) = (gl(Hot::Out(i)), base + d(ROW) * ROWS as i32 + d(4));
+                let lit = self.lit.get(i).copied().unwrap_or(flag(o.on));
+                self.chip(cv, bx, by, bw, d(32), 16, mix(k.text, k.accent, lit.max(g * 0.6)), (0.10 + 0.14 * g + 0.76 * lit) * a);
+                cv.text(&s, bx + d(14), by + d(7), d(12), 600, mix(k.text, 0x14110F, lit), a, 0);
+                hits.push(([bx, by, bw, d(32)], Hot::Out(i)));
+                bx += bw + d(8);
+            }
+        }
         for (i, s) in btns.iter().enumerate() {
             let bw = Canvas::measure(s, d(12), 600) + d(30);
             let g = gl(Hot::Btn(i));
@@ -445,7 +486,7 @@ impl Notch {
             cv.text(if md.playing { "TOCANDO AGORA" } else { "PAUSADO" }, tx, y + d(17), d(11), 600, k.accent, 0.9 * a, 0);
             let t = fit(&md.title, d(20), 600, room);
             cv.text(&t, tx, y + d(33), d(20), 600, ink, a, 0);
-            let t = fit(&md.artist, d(14), 400, room);
+            let t = fit(md.by(), d(14), 400, room);
             cv.text(&t, tx, y + d(61), d(14), 400, ink, 0.66 * a, 0);
             // andamento
             let by = y + d(97);
@@ -538,6 +579,10 @@ fn tab_icon(cv: &mut Canvas, i: usize, x: f32, y: f32, s: f32, c: u32, a: f32) {
             let inn = a > 6.0 && a < 18.0 && b > 6.0 && b < 20.0;
             (out && !inn) || (a > 8.5 && a < 15.5 && b > 2.0 && b < 7.5) || (a > 8.5 && a < 15.5 && ((b - 11.5).abs() < 1.0 || (b - 15.5).abs() < 1.0))
         }),
+        // vídeo: câmera
+        21 => cv.glyph(x, y, s, c, a, |a, b| (a > 2.0 && a < 15.5 && b > 6.0 && b < 18.0) || (a > 16.5 && a < 22.0 && (b - 12.0).abs() < 1.5 + (a - 16.5) * 0.7)),
+        // versão nova: seta para baixo numa bandeja
+        20 => cv.glyph(x, y, s, c, a, |a, b| { let dx = (a - 12.0).abs(); (dx < 1.5 && b > 3.0 && b < 12.0) || (b > 9.5 && b < 16.0 && dx < 16.0 - b) || (b > 18.0 && b < 20.5 && dx < 9.0) }),
         _ => cv.glyph(x, y, s, c, a, |a, b| { let r = (a - 12.0).hypot(b - 12.0); (r < 10.0 && r > 7.9) || ((a - 12.0).abs() < 1.1 && b > 6.0 && b < 13.0) || ((b - 12.0).abs() < 1.1 && a > 11.0 && a < 16.5) }),
     }
 }
@@ -560,4 +605,30 @@ fn speaker(cv: &mut Canvas, x: f32, y: f32, s: f32, c: u32, a: f32, lv: i32) {
         let (dx, r) = (a - 11.0, (a - 11.0).hypot(b - 12.0));
         dx > dy * 0.8 && ((lv > 0 && (r - 5.0).abs() < 1.0) || (lv > 50 && (r - 8.6).abs() < 1.0))
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Desenha a aba Arquivos, cheia e vazia: cargo test aba_arquivos -- --ignored
+    #[test]
+    #[ignore]
+    fn aba_arquivos() {
+        let list = ["C:\\Windows\\System32\\notepad.exe".to_string(), "C:\\Windows\\win.ini".into()];
+        let n0 = Now { hour: 1, min: 1, day: 1, month: 1, dow: 1 };
+        for soft in [false, true] { for full in [true, false] {
+            let mut n = Notch::new(std::ptr::null_mut(), RECT { left: 0, top: 0, right: 1366, bottom: 768 }, 96);
+            (n.soft, n.big, n.open, n.tab, n.slide) = (soft, true, 1.0, FILES, FILES as f32);
+            n.glow.insert(Hot::Row(1), 1.0);
+            let v = View { now: &n0, media: None, city: None, notes: &[], news: false, mix: &[], outs: &[], fresh: false, clips: &[], clip_on: true, shots: &[], shelf: if full { &list } else { &[] }, reminders: &[], unix: 1_000_000, icons: 4 };
+            let k = Look { glass: soft, ..crate::config::Config::default().look() };
+            let mut c = Canvas::new(OPEN, tall(FILES));
+            c.px.fill(0xFF14_0B1C);
+            n.open_body(&mut c, &k, &v, 1.0, 0x140B1C, &mut HashMap::new());
+            let mut f = b"BM".to_vec();
+            for q in [c.px.len() as u32 * 4 + 54, 0, 54, 40, c.w as u32, (-c.h) as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend_from_slice(&q.to_le_bytes()) }
+            for p in &c.px { f.extend_from_slice(&p.to_le_bytes()) }
+            std::fs::write(std::env::temp_dir().join(format!("mywin-cel{}{}.bmp", soft as u8, full as u8)), f).unwrap();
+        } }
+    }
 }

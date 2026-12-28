@@ -6,6 +6,13 @@ mod photo;
 mod shots;
 mod topics;
 mod feeds;
+mod games;
+mod update;
+mod finder;
+mod daily;
+mod arrange;
+mod pet;
+mod rec;
 mod anim; mod bar; mod canvas; mod clip; mod config; mod desktop; mod drop; mod font; mod media; mod notch; mod pix; mod ring; mod scene; mod smart; mod stats; mod sys; mod ui; mod weather; mod widgets;
 
 use bar::{Bar, Hit, Icon, Preview};
@@ -51,6 +58,7 @@ const WM_SHOTS: u32 = WM_APP + 12;
 const TRAY: usize = 5;
 const HOT: usize = 6;
 const NOTCH: usize = 7;
+const PET: usize = 8;
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_WEATHER: u32 = WM_APP + 2;
 const WM_STATS: u32 = WM_APP + 3;
@@ -60,6 +68,9 @@ const WM_FEED: u32 = WM_APP + 6;
 const WM_PAGE: u32 = WM_APP + 9;
 const WM_CMD: u32 = WM_APP + 10;
 const WM_TEST: u32 = WM_APP + 11;
+const WM_ICON: u32 = WM_APP + 13;
+const WM_FIND: u32 = WM_APP + 15;
+const WM_REC: u32 = WM_APP + 16;
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 static STATS: Mutex<stats::Stats> = Mutex::new(stats::Stats { cpu: 0, ram: 0, gpu: None });
@@ -77,12 +88,13 @@ struct Widget { hwnd: HWND, kind: usize, x: i32, y: i32, u: i32, sx: f32, sy: f3
 
 struct App {
     main: HWND, cfg: Config, mons: Vec<Monitor>, walls: Vec<Wall>, widgets: Vec<Widget>,
-    t: f32, wall_t: f32, shell_at: u64, launch_at: u64, newborn: Option<(isize, u32, u64)>, news: bool, note_app: String, by_note: bool, running_fps: u32, on_battery: bool, last_min: u16,
-    weather: Option<Weather>, weather_in: u32, heads: Option<Vec<feeds::News>>, heads_from: usize, perf: Vec<(f64, f32)>, photos: HashMap<String, std::sync::Arc<Vec<u32>>>, asked: Vec<String>, known: Vec<isize>, news_in: u32, rates: Vec<Option<feeds::Rate>>, money_in: u32, task_from: usize, whover: Option<(HWND, widgets::Spot)>, stats: stats::Stats,
+    t: f32, wall_t: f32, shell_at: u64, launch_at: u64, newborn: Option<(isize, u32, u64)>, start_wait: bool, news: bool, note_app: String, by_note: bool, running_fps: u32, on_battery: bool, last_min: u16,
+    weather: Option<Weather>, weather_in: u32, heads: Option<Vec<feeds::News>>, heads_from: usize, perf: Vec<(f64, f32)>, photos: HashMap<String, std::sync::Arc<Vec<u32>>>, asked: Vec<String>, known: Vec<isize>, news_in: u32, rates: Vec<Option<feeds::Rate>>, money_in: u32, task_from: usize, games: Option<Vec<games::Game>>, games_from: usize, games_in: u32, /* nome do jogo clicado e segundos restantes do aviso */ going: (String, u32), whover: Option<(HWND, widgets::Spot)>, stats: stats::Stats,
     drag: Option<(usize, i32, i32, bool)>, ask: Option<ask::Ask>, retry: bool,
-    seating: Vec<bar::Item>, rings: Vec<ring::Ring>, outlined: HWND, tray_step: u32, tray_again: bool, animating: bool, last: f64, fresh_run: bool, audio: Option<std::sync::mpsc::Sender<bool>>, look: widgets::Look, look_from: widgets::Look, look_t: f32, shown: [f32; 3], seats: Vec<(usize, f32, f32)>,
+    seating: Vec<bar::Item>, rings: Vec<ring::Ring>, outlined: HWND, tray_step: u32, tray_again: bool, tray_from: HWND, animating: bool, last: f64, fresh_run: bool, audio: Option<std::sync::mpsc::Sender<bool>>, look: widgets::Look, look_from: widgets::Look, look_t: f32, shown: [f32; 3], seats: Vec<(usize, f32, f32)>,
     preview: Option<Preview>, wait: u32, press: Option<(Hit, i32, bool)>, hold: Option<(isize, u64)>,
-    notes: Vec<media::Note>, notes_seen: Option<u32>, mix: Vec<sys::Chan>, clips: Vec<String>, shots: Vec<shots::Shot>, shot_at: u64, announced: String, copied_at: u64, noted_at: u64, open_app: String, used: bool, nticks: u32,
+    notes: Vec<media::Note>, notes_seen: Option<u32>, mix: Vec<sys::Chan>, clips: Vec<clip::Clip>, daily: daily::Daily, /* aparelhos já avisados de bateria baixa */ low: Vec<String>, power_in: u32, shots: Vec<shots::Shot>, shot_at: u64, announced: String, copied_at: u64, noted_at: u64, open_app: String, used: bool, nticks: u32,
+    job: Option<arrange::Job>, pet: Option<pet::Pet>, pet_at: f64, finder: Option<finder::Finder>, /* atalho em uso: 1 Alt+Espaço, 2 Ctrl+Alt+Espaço */ keys: u8, /* modo jogo: ligado, janela conferida, conferências seguidas sem jogo, avisos segurados */ gaming: bool, beats: u32, front: (isize, bool), idle: u32, missed: u32, outs: Vec<sys::Out>, fresh: Option<String>, update_in: u32,
     pin_time: Option<std::time::SystemTime>, notch: Option<Notch>, media: Option<media::Media>, player: std::sync::mpsc::Sender<media::Cmd>, probe: u32,
     gaps: Vec<HWND>, bar: Option<Bar>, panel: Option<Panel>, icons: HashMap<String, Icon>,
 }
@@ -240,7 +252,7 @@ impl App {
     fn draw_widget(&mut self, i: usize) {
         let w = &self.widgets[i];
         let st = stats::Stats { cpu: self.shown[0].round() as i32, ram: self.shown[1].round() as i32, gpu: self.stats.gpu.map(|_| self.shown[2].round() as i32) };
-        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, hover: self.whover.filter(|q| q.0 == w.hwnd).map(|q| q.1), now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: st };
+        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: self.whover.filter(|q| q.0 == w.hwnd).map(|q| q.1), now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: st, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
         let (px, py) = (w.sx.round() as i32, w.sy.round() as i32);
         let (gw, gh) = widgets::dims(w.kind);
         let (cx, cy) = (px + gw * w.u / 2, py + gh * w.u / 2);
@@ -345,6 +357,11 @@ impl App {
         }
         // notch
         if self.notch.as_ref().is_some_and(|n| n.moving) || (recolor && self.notch.is_some()) { self.draw_notch(dt); mv |= self.notch.as_ref().is_some_and(|n| n.moving) }
+        // lançador
+        if self.finder.as_ref().is_some_and(|f| f.moving) || (recolor && self.finder.is_some()) {
+            let k = self.look;
+            if let Some(f) = &mut self.finder { f.draw(dt, &k); mv |= f.moving; if f.gone() { let h = f.hwnd; self.finder = None; finder::forget(); unsafe { DestroyWindow(h) }; } }
+        }
         // caixa de pergunta
         if self.ask.as_ref().is_some_and(|q| q.moving) { mv |= self.draw_ask(dt) }
         // barra e miniaturas
@@ -477,7 +494,7 @@ impl App {
         let city = self.weather.as_ref().map(|w| format!("{}°C agora em {}", w.temp, self.cfg.city));
         n.setup(&self.cfg);
         let mut icons = std::mem::take(&mut self.icons);
-        n.draw(dt, &self.look, &notch::View { now: &now(), media: self.media.as_ref(), city, notes: &self.notes, news: self.news && !self.notes.is_empty(), mix: &self.mix, clips: &self.clips, clip_on: self.cfg.clip, shots: &self.shots,
+        n.draw(dt, &self.look, &notch::View { now: &now(), media: self.media.as_ref(), city, notes: &self.notes, news: self.news && !self.notes.is_empty(), mix: &self.mix, outs: &self.outs, fresh: self.fresh.is_some(), clips: &self.clips, clip_on: self.cfg.clip, shots: &self.shots,
             shelf: &self.cfg.shelf, reminders: &self.cfg.reminders, unix: unix(), icons: self.cfg.bar_icons }, &mut icons);
         self.icons = icons;
         self.notch = Some(n);
@@ -489,9 +506,10 @@ impl App {
     }
 
     fn notch_event(&mut self, e: Event) {
+        if self.gaming && !matches!(e, Event::Volume | Event::Power | Event::Remind | Event::Video) { return }
         if (matches!(e, Event::Note | Event::Shot) && !self.cfg.notch_notes) || (e == Event::Track && !self.cfg.notch_music) { return self.wake_notch() }
         let Some(n) = &mut self.notch else { return };
-        n.event = Some((e, unsafe { GetTickCount64() } + match e { Event::Track => 3500, Event::Note | Event::Shot => 5000, Event::Remind => 12000, _ => 2200 }));
+        n.event = Some((e, unsafe { GetTickCount64() } + match e { Event::Track => 3500, Event::Note | Event::Shot => 5000, Event::Remind | Event::Update => 12000, Event::Video => 7000, _ => 2200 }));
         self.wake_notch();
     }
 
@@ -515,7 +533,7 @@ impl App {
                 let ago = |x: u64| (x > 0).then(|| t.saturating_sub(x));
                 let pick = smart::pick(&self.cfg.habits, &smart::Now {
                     app: self.open_app.clone(), playing: self.media.as_ref().is_some_and(|m| m.playing), copied: ago(self.copied_at), shot: ago(self.shot_at), noted: ago(self.noted_at), from: self.note_app.clone(),
-                    event: ev.map(|e| match e { Event::Note => 1, Event::Remind => 5, Event::Shot => 4, _ => 0 }),
+                    event: ev.map(|e| match e { Event::Note => 1, Event::Remind => 5, Event::Shot => 4, Event::Video => notch::FILES, _ => 0 }),
                     remind: self.cfg.reminders.first().map(|r| r.0.saturating_sub(t)),
                     count: [1, self.notes.len(), 1, self.cfg.shelf.len(), self.clips.len() + self.shots.len(), self.cfg.reminders.len()],
                 });
@@ -545,6 +563,7 @@ impl App {
     fn check_volume(&mut self) { self.ask_audio(false) }
     fn audio_in(&mut self) {
         let Some((v, mix)) = AUDIO.lock().unwrap().take() else { return };
+        if let Some(o) = OUTS.lock().unwrap().take() { if o != self.outs { self.outs = o; self.wake_notch() } }
         let Some(n) = &mut self.notch else { return };
         if let Some(m) = mix { if !matches!(n.drag, Some(Hot::Chan(_))) && m != self.mix { self.mix = m; n.moving = true; self.kick() } }
         let Some(n) = &mut self.notch else { return };
@@ -575,6 +594,7 @@ impl App {
             if let Some(i) = self.cfg.reminders.iter().position(|r| r.0 <= t) {
                 let (_, s) = self.cfg.reminders.remove(i);
                 self.cfg.save();
+                self.draw_kind(7);
                 if let Some(n) = &mut self.notch { n.msg = (s, String::new()) }
                 unsafe { MessageBeep(MB_ICONASTERISK) };
                 self.notch_event(Event::Remind);
@@ -597,13 +617,33 @@ impl App {
         match t {
             1 if i < self.notes.len() => { let n = self.notes.remove(i); let _ = self.player.send(media::Cmd::Dismiss(n.id)); }
             3 if i < self.cfg.shelf.len() => { self.cfg.shelf.remove(i); self.cfg.save() }
-            4 if i < self.clips.len() => { self.clips.remove(i); }
-            5 if i < self.cfg.reminders.len() => { self.cfg.reminders.remove(i); self.cfg.save() }
+            4 if i < self.clips.len() => { self.clips.remove(i); self.save_pins() }
+            5 if i < self.cfg.reminders.len() => { self.cfg.reminders.remove(i); self.cfg.save(); self.draw_kind(7) }
             _ => {}
         }
         self.wake_notch();
     }
-    fn set_clip(&mut self, on: bool) { self.cfg.clip = on; self.clips.clear(); clip::listen(self.main, on); if on { self.clips.extend(clip::read(self.main)) } self.cfg.save(); self.wake_notch() }
+    fn set_clip(&mut self, on: bool) {
+        self.cfg.clip = on;
+        self.clips = self.cfg.pinned.iter().map(|s| clip::Clip::text(s.clone(), true, 0)).collect();
+        clip::listen(self.main, on);
+        if on { if let Some(s) = clip::read(self.main) { clip::add(&mut self.clips, clip::Clip::text(s, false, 0)) } }
+        self.cfg.save();
+        self.wake_notch()
+    }
+    fn save_pins(&mut self) {
+        let v: Vec<String> = self.clips.iter().filter(|c| c.pin).map(|c| c.text.clone()).collect();
+        if v != self.cfg.pinned { self.cfg.pinned = v; self.cfg.save() }
+    }
+    fn pin_clip(&mut self, i: usize) {
+        if i >= self.clips.len() || self.clips[i].img.is_some() { return }
+        let mut c = self.clips.remove(i);
+        c.pin ^= true;
+        let at = self.clips.iter().take_while(|q| q.pin).count();
+        self.clips.insert(at, c);
+        self.save_pins();
+        self.wake_notch()
+    }
 
     fn notch_drag(&mut self, h: Hot, sx: i32) {
         let Some(n) = &mut self.notch else { return };
@@ -750,6 +790,7 @@ impl App {
         if t - self.launch_at > limit { return }
         if self.newborn.is_some_and(|n| n.0 == h) { return }
         self.newborn = Some((h, 0, t));
+        self.start_wait = false;
         bar::trace("nasceu", h as HWND);
         if self.bar.is_some() { unsafe { SetTimer(self.main, HOT, 120, None) }; }
     }
@@ -758,6 +799,15 @@ impl App {
     fn settle_newborn(&mut self, t: u64) {
         let Some((h, tries, born)) = self.newborn else { return };
         let age = t - born;
+        if self.start_wait {
+            // o Windows recusa trocar a janela da frente enquanto o Iniciar não termina de fechar
+            if bar::start_open() && age < 900 { return }
+            self.start_wait = false;
+            unsafe { SetTimer(self.main, HOT, 120, None) };
+            bar::activate(h as HWND);
+            self.newborn = Some((h, 0, t));
+            return;
+        }
         if age < 150 { return }
         let w = h as HWND;
         let now = unsafe { GetForegroundWindow() };
@@ -806,16 +856,21 @@ impl App {
     /// Abre só a caixinha de ícones ocultos. A barra nativa participa invisível, porque é dona dela.
     fn open_tray(&mut self) {
         if self.tray_step > 0 {
-            // segundo clique fecha
-            if !bar::overflow().is_null() && bar::class_of(unsafe { GetForegroundWindow() }).contains("Overflow") { bar::keys(&[VK_ESCAPE]) }
+            // segundo clique devolve o foco ao app de antes e o Windows recolhe a caixinha; uma tecla deixaria o contorno de foco na próxima vez
+            if !bar::overflow().is_null() && bar::class_of(unsafe { GetForegroundWindow() }).contains("Overflow") {
+                let from = self.tray_from;
+                if from != bar::native() && unsafe { IsWindowVisible(from) != 0 && IsIconic(from) == 0 } { bar::activate(from) } else { bar::keys(&[VK_ESCAPE]) }
+            }
             return;
         }
         self.hover_bar(None);
         self.tray_step = 1;
         self.tray_again = true;
+        self.tray_from = unsafe { GetForegroundWindow() };
         bar::ghost(true);
         bar::show_native(true);
-        bar::keys(&[VK_LWIN, b'B' as u16]);
+        bar::claim();
+        bar::press_arrow();
         unsafe { SetTimer(self.main, TRAY, 30, None) };
     }
 
@@ -839,6 +894,19 @@ impl App {
             return;
         }
         self.tray_step += 1;
+        // o caminho normal aciona a setinha direto; o teclado abaixo é só a reserva
+        match bar::ARROW.load(Ordering::SeqCst) {
+            _ if self.tray_step > OPEN => bar::ARROW.store(0, Ordering::SeqCst),
+            1 if self.tray_step < 40 => return,
+            2 => { bar::ARROW.store(0, Ordering::SeqCst); self.tray_step = OPENING; return }
+            1 | 3 => {
+                bar::ARROW.store(0, Ordering::SeqCst);
+                self.tray_step = 1;
+                bar::keys(&[VK_LWIN, b'B' as u16]);
+                return;
+            }
+            _ => {}
+        }
         // só manda Enter quando a setinha nativa tem mesmo o foco; nunca para outro app
         if self.tray_step < OPENING && self.tray_step >= 5 && bar::class_of(unsafe { GetForegroundWindow() }) == "Shell_TrayWnd" {
             bar::keys(&[VK_RETURN]);
@@ -959,7 +1027,7 @@ impl App {
             if full != b.hide || (!full && IsWindowVisible(b.hwnd) == 0) {
                 b.hide = full;
                 b.moving = true;
-                if !full { b.show(true, &self.cfg) }
+                if !full { b.show(true, &self.cfg); self.games_in = self.games_in.min(2) } // talvez tenha saído de um jogo
                 wake = true;
             }
             if !full { for w in [b.isle, b.hwnd] { SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); } }
@@ -973,8 +1041,10 @@ impl App {
         let Some(mut p) = self.panel.take() else { return };
         let mut icons = std::mem::take(&mut self.icons);
         if p.drag.is_none() { p.sync_color(&self.cfg.look()) }
-        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, hover: None, now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: self.stats };
+        let d = Data { news: self.heads.as_deref(), from: self.heads_from, photos: &self.photos, topic: self.cfg.topic as usize, unix: unix(), rates: &self.rates, coins: self.cfg.coins, tasks: &self.cfg.tasks, task_from: self.task_from, games: self.games.as_deref(), games_from: self.games_from, going: &self.going.0, hover: None, now: now(), weather: self.weather.as_ref(), city: &self.cfg.city, stats: self.stats, daily: &self.daily, reminders: &self.cfg.reminders, stickies: &self.cfg.stickies, pc: battery().map(|b| b.0) };
         p.dt = dt;
+        p.fresh = self.fresh.clone();
+        p.keys = self.keys;
         p.paint(&self.cfg, &d, &mut icons, autostart_get(), self.look);
         unsafe { InvalidateRect(p.hwnd, null(), 0) };
         self.icons = icons;
@@ -1011,6 +1081,8 @@ impl App {
             Act::Page(i) => { if p.page != i { p.enter = 0.0 } p.page = i; save = false }
             Act::Color(i) => { p.sel = i; save = false }
             Act::PinSel(i) => { p.pin = i; save = false }
+            Act::Layout(i) => { self.arrange(i); return }
+            Act::DelLayout(i) => if i < self.cfg.layouts.len() { self.cfg.layouts.remove(i); },
             Act::SaveStyle => { let k = self.cfg.look(); if !self.cfg.styles.contains(&k) { self.cfg.styles.push(k) } }
             Act::UseStyle(i) => if let Some(k) = self.cfg.styles.get(i).copied() { self.cfg.apply(&k); self.fade_look() },
             Act::DelStyle(i) => if i < self.cfg.styles.len() { self.cfg.styles.remove(i); },
@@ -1057,12 +1129,126 @@ impl App {
         if let Some(n) = &mut self.notch { let on = self.mons.iter().position(|m| m.primary).is_some_and(|i| c[i]); if on != n.covered { n.covered = on; n.moving = true; wake = true; unsafe { SetTimer(self.main, NOTCH, 100, None) }; } }
         for r in &mut self.rings { let on = c.get(r.mon) == Some(&true); if on != r.on { r.on = on; wake = true } }
         if wake { self.kick() }
-        STATS_ON.store(self.cfg.widgets[2] && c.iter().any(|x| !x), Ordering::Relaxed);
+        STATS_ON.store(self.cfg.widgets[2] && !self.gaming && c.iter().any(|x| !x), Ordering::Relaxed);
+    }
+
+    /// Abre o que falta e põe cada janela no lugar; termina nos próximos segundos.
+    fn arrange(&mut self, i: usize) {
+        let Some(l) = self.cfg.layouts.get(i) else { return };
+        self.job = Some(arrange::Job::new(l));
+        self.arrange_tick()
+    }
+    fn arrange_tick(&mut self) {
+        let (Some(j), Some(b)) = (&mut self.job, &self.bar) else { self.job = None; return };
+        match j.step(&b.items) { None => self.job = None, Some(v) if v.is_empty() => {} Some(v) => { let main = self.main as isize; *OPEN.lock().unwrap() = v; unsafe { PostMessageW(main as HWND, WM_FIND, 2, 0) }; } }
+    }
+
+    /// Cria ou tira o bichinho conforme a escolha.
+    fn sync_pet(&mut self) {
+        if let Some(p) = self.pet.take() { unsafe { DestroyWindow(p.hwnd) }; }
+        unsafe { KillTimer(self.main, PET) };
+        if self.cfg.pet == 0 || !self.cfg.bar { return }
+        let h = unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST, wide("MyWinPet").as_ptr(), null(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hinst(), null()) };
+        if h.is_null() { return }
+        self.pet = Some(pet::Pet::new(h, self.cfg.pet, self.dpi(), unsafe { GetTickCount64() } as u32));
+        self.pet_at = anim::clock();
+        unsafe { SetTimer(self.main, PET, 50, None) };
+    }
+    fn pet_tick(&mut self) {
+        let t = anim::clock();
+        let dt = ((t - self.pet_at) as f32).clamp(0.0, 0.5);
+        self.pet_at = t;
+        let full = self.notch.as_ref().is_some_and(|n| n.covered);
+        let (Some(p), Some(b)) = (&mut self.pet, &self.bar) else { unsafe { KillTimer(self.main, PET) }; return };
+        // some junto com a barra, em jogos e, se a pessoa quiser, com janelas maximizadas
+        let on = !b.hide && !self.gaming && b.slide <= 0.01 && unsafe { IsWindowVisible(b.hwnd) } != 0 && (self.cfg.pet_over || !full);
+        if on != p.shown { p.shown = on; unsafe { ShowWindow(p.hwnd, if on { SW_SHOWNA } else { SW_HIDE }) }; }
+        if !on { unsafe { SetTimer(self.main, PET, 700, None) }; return }
+        let (mut rc, hour) = (unsafe { std::mem::zeroed::<RECT>() }, now().hour);
+        unsafe { GetWindowRect(b.hwnd, &mut rc) };
+        let tired = b.battery.is_some_and(|q| q.0 <= 20 && !q.1);
+        p.step(dt, &pet::World { rc, playing: self.media.as_ref().is_some_and(|m| m.playing && m.music), tired, night: !(6..23).contains(&hour) });
+        // parado não precisa de tantos quadros; sem animações, só o básico
+        unsafe { SetTimer(self.main, PET, if self.cfg.anim { p.pace() } else { 500 }, None) };
+    }
+
+    /// Começa ou termina a gravação da tela.
+    fn record(&mut self) {
+        if rec::on() { rec::stop(); return }
+        let mut p = POINT { x: 0, y: 0 };
+        unsafe { GetCursorPos(&mut p) };
+        let Some(m) = self.mons.iter().find(|m| p.x >= m.rc.left && p.x < m.rc.right && p.y >= m.rc.top && p.y < m.rc.bottom).or(self.mons.first()) else { return };
+        rec::start(self.main as isize, WM_REC, m.rc, self.cfg.rec_sound);
+        self.show_rec(true)
+    }
+    /// A notch mostra o tempo, mas não aparece dentro do vídeo.
+    fn show_rec(&mut self, on: bool) {
+        if let Some(n) = &mut self.notch { n.rec = on.then_some(0); unsafe { SetWindowDisplayAffinity(n.hwnd, if on { 0x11 } else { 0 }) }; }
+        self.wake_notch()
+    }
+
+    /// Reserva o atalho do lançador. Durante um jogo ele é devolvido: Alt e Espaço costumam ser comandos.
+    fn sync_keys(&mut self) {
+        unsafe {
+            UnregisterHotKey(self.main, 1);
+            UnregisterHotKey(self.main, 2);
+            // gravar vale até dentro do jogo
+            RegisterHotKey(self.main, 2, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, b'R' as u32);
+            self.keys = 0;
+            if !self.cfg.finder || self.gaming { return }
+            for (i, m) in [(1, MOD_ALT), (2, MOD_ALT | MOD_CONTROL)] { if RegisterHotKey(self.main, 1, m | MOD_NOREPEAT, VK_SPACE as u32) != 0 { self.keys = i; return } }
+        }
+    }
+    /// Refaz a lista do lançador com o texto atual.
+    fn find(&mut self, keep: bool) {
+        let Some(f) = &mut self.finder else { return };
+        let list = if f.clips { finder::search_clips(&f.value(), &self.clips) } else { finder::search(&f.value(), &finder::APPS.lock().unwrap(), &finder::FILES.lock().unwrap(), self.games.as_deref().unwrap_or(&[]), &self.cfg.layouts.iter().map(|l| l.name.clone()).collect::<Vec<_>>(), &self.cfg.uses) };
+        let need = f.show(list, keep);
+        if !need.is_empty() {
+            let main = self.main as isize;
+            std::thread::spawn(move || unsafe {
+                OleInitialize(null());
+                for p in need { let i = bar::shell_picture(&p); finder::PICS.lock().unwrap().push((p, i)); PostMessageW(main as HWND, WM_FIND, 1, 0); }
+                windows_sys::Win32::System::Ole::OleUninitialize();
+            });
+        }
+        self.kick()
+    }
+
+    /// Com um jogo na frente, o MyWin para tudo que pode esperar e segura os avisos; ao sair, conta o que chegou.
+    fn check_game(&mut self) {
+        let h = unsafe { GetForegroundWindow() };
+        // o título do Java muda depois que a janela abre: confere de novo de vez em quando
+        if h as isize != self.front.0 || self.beats % 8 == 0 {
+            let exe = bar::exe_of(bar::pid_of(h));
+            let mut t = [0u16; 120];
+            let n = unsafe { GetWindowTextW(h, t.as_mut_ptr(), 120) }.max(0) as usize;
+            if h as isize != self.front.0 || exe.to_lowercase().ends_with("javaw.exe") { self.front = (h as isize, games::is_game(&exe, &String::from_utf16_lossy(&t[..n]), self.games.as_deref().unwrap_or(&[]))) }
+        }
+        let on = self.cfg.game_mode && self.front.1;
+        // sair do jogo por um instante não conta
+        self.idle = if on { 0 } else { self.idle + 1 };
+        if on == self.gaming || (!on && self.cfg.game_mode && self.idle < 3) { return }
+        self.gaming = on;
+        self.sync_keys();
+        unsafe {
+            use windows_sys::Win32::System::Threading::*;
+            SetPriorityClass(GetCurrentProcess(), if on { BELOW_NORMAL_PRIORITY_CLASS } else { NORMAL_PRIORITY_CLASS });
+        }
+        if on { self.missed = 0 } else {
+            self.games_in = self.games_in.min(2);
+            let n = std::mem::take(&mut self.missed);
+            if n > 0 {
+                if let Some(q) = &mut self.notch { q.msg = ("Enquanto você jogava".into(), if n == 1 { "1 aviso".into() } else { format!("{n} avisos") }) }
+                self.notch_event(Event::Note)
+            }
+        }
+        self.sync_timer(true);
     }
 
     /// Liga, desliga ou muda o ritmo da animação conforme a visibilidade e a bateria.
     fn sync_timer(&mut self, force: bool) {
-        let active = !self.cfg.still && self.walls.iter().any(|w| !w.covered);
+        let active = !self.cfg.still && !self.gaming && self.walls.iter().any(|w| !w.covered);
         let fps = if !active { 0 } else if self.on_battery && self.cfg.battery { self.cfg.fps.min(5) } else { self.cfg.fps };
         if fps == self.running_fps && !force { return }
         self.running_fps = fps;
@@ -1075,16 +1261,31 @@ impl App {
         if m.len() == self.mons.len() && m.iter().zip(&self.mons).any(|(a, b)| (a.work.left, a.work.top, a.work.right, a.work.bottom) != (b.work.left, b.work.top, b.work.right, b.work.bottom)) { self.mons = m; self.sync_rings() }
         if (lost || self.retry) && !desktop::progman().is_null() { self.build() }
         self.on_battery = unsafe { let mut p: SYSTEM_POWER_STATUS = std::mem::zeroed(); GetSystemPowerStatus(&mut p) != 0 && p.ACLineStatus == 0 };
+        self.beats = self.beats.wrapping_add(1);
+        self.check_game();
         self.update_cover();
         self.sync_timer(false);
         let m = now().min;
         self.sync_pins();
         self.tick_bar();
         self.tick_notch();
-        if m != self.last_min { self.last_min = m; self.draw_kind(0); if self.cfg.glass { self.draw_kind(1) } self.draw_kind(3); self.draw_bar() }
+        if m != self.last_min { self.last_min = m; self.draw_kind(0); self.draw_kind(7); if self.cfg.glass { self.draw_kind(1) } self.draw_kind(3); self.draw_bar() }
+        if self.job.is_some() { self.arrange_tick() }
+        if let (true, Some(n)) = (rec::on(), &mut self.notch) { n.rec = Some(rec::secs()); if !n.hidden { self.wake_notch() } }
+        // foco: anda a cada segundo; só redesenha se o widget existir
+        if self.daily.focus.on {
+            let end = self.daily.focus.tick(unix());
+            for i in 0..self.widgets.len() { if self.widgets[i].kind == 8 { self.draw_widget(i) } }
+            if let Some((a, b)) = end { if let Some(n) = &mut self.notch { n.msg = (a.into(), b.into()) } unsafe { MessageBeep(MB_ICONASTERISK) }; self.notch_event(Event::Remind) }
+        }
+        if self.power_in > 0 { self.power_in -= 1; if self.power_in == 0 && self.cfg.widgets[10] { self.power_in = 60; daily::scan(self.main as isize, WM_FEED, 5) } }
+        if self.gaming { return } // internet e buscas esperam o jogo acabar
+        if self.update_in > 0 { self.update_in -= 1; if self.update_in == 0 { self.update_in = 6 * 3600; if self.cfg.updates { update::check(self.main as isize, WM_FEED, 4) } } }
         if self.weather_in > 0 { self.weather_in -= 1; if self.weather_in == 0 { self.fetch_weather() } }
         if self.news_in > 0 { self.news_in -= 1; if self.news_in == 0 { self.fetch_news() } }
         if self.money_in > 0 { self.money_in -= 1; if self.money_in == 0 { self.fetch_rates() } }
+        if self.games_in > 0 { self.games_in -= 1; if self.games_in == 0 && self.cfg.widgets[6] { self.games_in = 300; games::scan(self.main as isize, WM_FEED, 3) } }
+        if self.going.1 > 0 { self.going.1 -= 1; if self.going.1 == 0 { self.going.0.clear(); self.draw_kind(6) } }
     }
 
     /// Troca o tema das notícias; a lista antiga some e a nova entra quando chegar.
@@ -1135,7 +1336,7 @@ impl App {
     /// Parte do widget sob o ponto da tela.
     fn spot_at(&self, h: HWND, x: i32, y: i32) -> Option<widgets::Spot> {
         let w = self.widgets.iter().find(|w| w.hwnd == h)?;
-        let n = match w.kind { 3 => self.heads.as_ref().map_or(0, |v| v.len().saturating_sub(self.heads_from)).min(widgets::NEWS), 5 => self.cfg.tasks.len().saturating_sub(self.task_from).min(widgets::TASKS), _ => 0 };
+        let n = match w.kind { 3 => self.heads.as_ref().map_or(0, |v| v.len().saturating_sub(self.heads_from)).min(widgets::NEWS), 5 => self.cfg.tasks.len().saturating_sub(self.task_from).min(widgets::TASKS), 6 => self.games.as_ref().map_or(0, |v| v.len().saturating_sub(self.games_from)).min(widgets::GAMES), 9 => self.cfg.stickies.len().saturating_sub(self.daily.note_from).min(widgets::NOTES), _ => 0 };
         widgets::spot(w.kind, (x - w.x) / w.u, (y - w.y) / w.u, n)
     }
     fn hover_widget(&mut self, h: HWND, s: Option<widgets::Spot>) {
@@ -1221,7 +1422,7 @@ impl App {
                 self.fade_look();
             }
             200 | 201 => { c.glass = id == 201; self.fade_look() }
-            300..=305 => { c.widgets[id - 300] ^= true; self.weather_in = 1; self.news_in = 1; self.money_in = 1; self.rebuild_widgets() }
+            300..=310 => { c.widgets[id - 300] ^= true; self.weather_in = 1; self.news_in = 1; self.money_in = 1; self.games_in = 1; self.power_in = 1; self.rebuild_widgets() }
             311..=313 => { c.wallpaper = id != 313; c.still = id == 312; self.sync_wall() }
             370..=372 => { c.notch_style = (id - 370) as u8; self.show_notch() }
             373 | 374 => { c.notch_dark = id == 373; self.show_notch() }
@@ -1231,7 +1432,7 @@ impl App {
             380 => { c.notch_music ^= true; self.wake_notch() }
             381 => self.show_notch(),
             382 => { let on = !c.clip; self.set_clip(on) }
-            320 => { c.bar ^= true; self.swap_bar() }
+            320 => { c.bar ^= true; self.swap_bar(); self.sync_pet() }
             321 | 322 => { c.bar_float = id == 322; self.swap_bar() }
             330..=334 => c.bar_icons = (id - 330) as u8,
             325 | 326 => c.bar_left = id == 326,
@@ -1252,6 +1453,13 @@ impl App {
             601..=606 => { c.size = (id - 600) as i32; c.pos = [None; widgets::COUNT]; self.rebuild_widgets() }
             900 => { c.colors = [None; 4]; self.fade_look() }
             361 => c.smart ^= true,
+            411 => c.rec_sound ^= true,
+            412 => return self.record(),
+            620..=623 => { c.pet = (id - 620) as u8; self.sync_pet() }
+            624 => c.pet_over ^= true,
+            409 => { c.finder ^= true; self.sync_keys() }
+            407 => c.game_mode ^= true,
+            408 => { c.updates ^= true; self.update_in = 2 }
             342 => { c.anim ^= true; anim::ON.store(c.anim, Ordering::Relaxed) }
             _ => return,
         }
@@ -1350,15 +1558,18 @@ fn popup(hwnd: HWND, items: &[(usize, String, bool)]) -> usize {
 
 fn menu(hwnd: HWND) {
     let Some(c) = with(|a| a.cfg.clone()) else { return };
-    let mut v = vec![(1, "Personalizar...".to_string(), false), (0, String::new(), false), (5, "Wi-Fi, som e bateria\tWin+A".into(), false), (6, "Notificações e calendário\tWin+N".into(), false), (0, String::new(), false)];
+    let mut v = vec![(1, "Personalizar...".to_string(), false), (8, "Buscar app, jogo ou arquivo".into(), false), (0, String::new(), false), (5, "Wi-Fi, som e bateria\tWin+A".into(), false), (6, "Notificações e calendário\tWin+N".into(), false), (0, String::new(), false)];
     for (i, t) in THEMES.iter().enumerate() { v.push((100 + i, t.name.into(), c.theme == i)) }
     v.extend([(0, String::new(), false), (200, "Pixel".into(), !c.glass), (201, "Glass".into(), c.glass), (0, String::new(), false),
         (320, "Barra do MyWin".into(), c.bar), (405, "Wallpaper parado".into(), c.still), (999, "Sair".into(), false)]);
+    if let Some(Some(f)) = with(|a| a.fresh.clone()) { v.insert(1, (7, format!("Baixar o MyWin {f}"), false)) }
     match popup(hwnd, &v) {
         0 => {}
         1 => open_panel(),
+        8 => open_finder(false),
         5 => bar_click(Hit::Quick),
         6 => bar_click(Hit::Bell),
+        7 => launch(update::SITE),
         999 => { unsafe { DestroyWindow(hwnd) }; }
         id => { with(|a| a.command(id)); }
     }
@@ -1388,9 +1599,9 @@ fn open_panel() {
     }
 }
 
-fn pick_app(owner: HWND) {
-    let mut b = [0u16; 1024];
-    let filter: Vec<u16> = "Apps e atalhos\0*.exe;*.lnk;*.url;*.bat\0Todos os arquivos\0*.*\0\0".encode_utf16().collect();
+fn pick_files(owner: HWND, filter: &str, many: bool) -> Vec<String> {
+    let mut b = vec![0u16; 32768];
+    let filter: Vec<u16> = filter.encode_utf16().collect();
     let ok = unsafe {
         let mut o: OPENFILENAMEW = std::mem::zeroed();
         o.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -1398,12 +1609,17 @@ fn pick_app(owner: HWND) {
         o.lpstrFilter = filter.as_ptr();
         o.lpstrFile = b.as_mut_ptr();
         o.nMaxFile = b.len() as u32;
-        o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS;
+        o.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_NOCHANGEDIR | OFN_NODEREFERENCELINKS | if many { OFN_ALLOWMULTISELECT } else { 0 };
         GetOpenFileNameW(&mut o) != 0
     };
-    if !ok { return }
-    let n = b.iter().position(|&c| c == 0).unwrap_or(0);
-    let p = bar::make_pin(std::path::Path::new(&String::from_utf16_lossy(&b[..n])));
+    if !ok { return vec![] }
+    // um arquivo: o caminho; vários: a pasta e depois os nomes
+    let v: Vec<String> = b.split(|&c| c == 0).take_while(|s| !s.is_empty()).map(String::from_utf16_lossy).collect();
+    if v.len() > 1 { let d = std::path::Path::new(&v[0]); v[1..].iter().map(|f| d.join(f).to_string_lossy().into_owned()).collect() } else { v }
+}
+fn pick_app(owner: HWND) {
+    let Some(f) = pick_files(owner, "Apps e atalhos\0*.exe;*.lnk;*.url;*.bat\0Todos os arquivos\0*.*\0\0", false).pop() else { return };
+    let p = bar::make_pin(std::path::Path::new(&f));
     with(|a| a.add_pin(p));
 }
 
@@ -1443,6 +1659,8 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             match act {
                 Act::Slide(_) | Act::Sv | Act::Hue => { SetCapture(h); with(|a| { if let Some(p) = a.panel.as_mut() { p.drag = Some((act, r)) } a.slide(x, y) }); }
                 Act::City => city_dialog(),
+                Act::Site => launch(update::SITE),
+                Act::NewLayout => open_ask(ask::Kind::Layout, "", 0),
                 Act::AddApp => pick_app(h),
                 Act::Auto => { autostart_set(!autostart_get()); with(|a| a.paint_panel()); }
                 Act::Quit => { if let Some(main) = with(|a| a.main) { DestroyWindow(main); } }
@@ -1452,7 +1670,7 @@ unsafe extern "system" fn panel_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
         }
         WM_LBUTTONUP => { ReleaseCapture(); 0 }
         WM_CAPTURECHANGED => { with(|a| if let Some(p) = a.panel.as_mut() { let d = p.drag.take(); if let Some((q, _)) = d { a.cfg.save(); if matches!(q, Act::Slide(3)) { a.sync_frame() } } }); 0 }
-        WM_PAGE => { with(|a| a.act(Act::Page(w.min(5)))); 0 }
+        WM_PAGE => { with(|a| a.act(Act::Page(w.min(7)))); 0 }
         WM_DESTROY => { with(|a| a.panel = None); 0 }
         _ => DefWindowProcW(h, m, w, l),
     }
@@ -1526,7 +1744,7 @@ unsafe extern "system" fn peek_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             let q = with(|a| a.preview.as_ref().and_then(|p| { let (i, c) = p.at(x, y)?; Some((*p.wins.get(i)? as HWND, c)) })).flatten();
             if let Some((win, cross)) = q {
                 with(|a| if let Some(mut p) = a.preview.take() { p.close() });
-                if cross || m == WM_MBUTTONUP { PostMessageW(win, WM_CLOSE, 0, 0); } else { focus_window(win) }
+                if cross || m == WM_MBUTTONUP { bar::close(win) } else { focus_window(win) }
             }
             0
         }
@@ -1535,6 +1753,9 @@ unsafe extern "system" fn peek_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
 }
 
 type Audio = (Option<(i32, bool)>, Option<Vec<sys::Chan>>);
+/// Programas de um arranjo esperando para abrir.
+static OPEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);
+static OUTS: std::sync::Mutex<Option<Vec<sys::Out>>> = std::sync::Mutex::new(None);
 static AUDIO: std::sync::Mutex<Option<Audio>> = std::sync::Mutex::new(None);
 /// Consultar o som leva de 5 a 80 ms; aqui isso não segura a animação. Recebe true para reler também os canais.
 fn audio_thread(main: isize) -> std::sync::mpsc::Sender<bool> {
@@ -1545,6 +1766,7 @@ fn audio_thread(main: isize) -> std::sync::mpsc::Sender<bool> {
             while let Ok(m) = rx.try_recv() { mix |= m }
             let v = sys::volume();
             let m = mix.then(sys::sessions);
+            if mix { *OUTS.lock().unwrap() = Some(sys::outputs()) }
             let mut q = AUDIO.lock().unwrap();
             let old = q.take().and_then(|o| o.1);
             *q = Some((v, m.or(old)));
@@ -1555,19 +1777,23 @@ fn audio_thread(main: isize) -> std::sync::mpsc::Sender<bool> {
     tx
 }
 
-fn launch(path: &str) {
+fn launch(path: &str) { launch_with(path, "") }
+fn launch_with(path: &str, args: &str) {
     if path.is_empty() { return }
     let dir = std::path::Path::new(path).parent().map(|p| wide(&p.to_string_lossy())).unwrap_or_else(|| wide(""));
+    let args_w = wide(args);
     with(|a| a.launch_at = unsafe { GetTickCount64() });
+    bar::close_start();
     bar::claim();
-    unsafe { ShellExecuteW(null_mut(), null(), wide(path).as_ptr(), null(), dir.as_ptr(), SW_SHOWNORMAL) };
+    unsafe { ShellExecuteW(null_mut(), null(), wide(path).as_ptr(), if args.is_empty() { null() } else { args_w.as_ptr() }, dir.as_ptr(), SW_SHOWNORMAL) };
 }
 
 /// Traz a janela para a frente e confere logo depois se ela veio mesmo.
 fn focus_window(w: HWND) {
     bar::trace("clique em", w);
-    bar::activate(w);
-    with(|a| { a.newborn = Some((w as isize, 0, unsafe { GetTickCount64() })); if a.bar.is_some() { unsafe { SetTimer(a.main, HOT, 120, None) }; } });
+    let wait = with(|a| a.bar.is_some()).unwrap_or(false) && bar::close_start();
+    if !wait { bar::activate(w) }
+    with(|a| { a.newborn = Some((w as isize, 0, unsafe { GetTickCount64() })); a.start_wait = wait; if a.bar.is_some() { unsafe { SetTimer(a.main, HOT, if wait { 20 } else { 120 }, None) }; } });
 }
 
 fn bar_click(hit: Hit) {
@@ -1583,9 +1809,9 @@ fn bar_click(hit: Hit) {
             // o destaque da barra pode estar um instante atrasado; minimizar por engano parece "abrir por baixo"
             let front = unsafe { GetForegroundWindow() } as isize;
             let active = if front == 0 { active } else { front };
-            match it.wins.iter().position(|&w| w == active) {
+            match it.wins.iter().position(|&w| w == active && unsafe { IsIconic(w as HWND) } == 0) {
                 _ if it.wins.is_empty() => { with(|a| { if let Some(b) = a.bar.as_mut() { b.hop(i); b.moving = true } a.kick() }); launch(&it.path) }
-                Some(_) if it.wins.len() == 1 => unsafe { with(|a| a.newborn = None); ShowWindowAsync(active as HWND, SW_MINIMIZE); },
+                Some(_) if it.wins.len() == 1 => { with(|a| a.newborn = None); bar::minimize(active as HWND) },
                 // várias janelas: mostra as miniaturas para escolher, como no Windows
                 None if it.wins.len() == 1 => focus_window(it.wins[0] as HWND),
                 _ => { with(|a| a.show_preview(i)); }
@@ -1619,7 +1845,7 @@ fn bar_menu(hit: Hit) {
         1 => launch(&it.path),
         2 => { with(|a| { if let Some(p) = a.cfg.pins.as_mut() { p.retain(|p| p.path != it.path) } a.cfg.save(); a.update_bar(true); a.paint_panel() }); }
         3 => { with(|a| a.add_pin(config::Pin { path: it.path.clone(), exe: it.exe.clone(), name: it.name.clone() })); }
-        4 => for w in &it.wins { unsafe { PostMessageW(*w as HWND, WM_CLOSE, 0, 0) }; },
+        4 => for w in &it.wins { bar::close(*w as HWND) },
         5 => open_panel(),
         _ => {}
     }
@@ -1662,8 +1888,9 @@ unsafe extern "system" fn bar_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_CAPTURECHANGED => { with(|a| a.press = None); 0 }
         WM_MBUTTONUP => { if let Some(q) = at() { open_new(q) } 0 }
         WM_MOUSEWHEEL if at() == Some(Hit::Quick) => {
-            let up = (w >> 16) as i16 > 0;
-            if let Some((v, _)) = sys::volume() { sys::set_volume(v + if up { 4 } else { -4 }); }
+            let n = wheel(w, 0);
+            if n == 0 { return 0 }
+            if let Some((v, _)) = sys::volume() { sys::set_volume(v + n * 4); }
             with(|a| { let v = sys::volume(); if let Some(b) = a.bar.as_mut() { b.vol = v } a.draw_bar(); let dpi = a.dpi(); let k = a.look; if let Some(b) = &mut a.bar { b.tooltip(&k, dpi) } });
             0
         }
@@ -1723,15 +1950,19 @@ unsafe extern "system" fn notch_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                 Some(Hot::Mute) => { if let Some((_, m)) = sys::volume() { sys::set_mute(!m) } with(|a| a.check_volume()); }
                 Some(Hot::Net) => bar::keys(&[VK_LWIN, b'A' as u16]),
                 Some(Hot::Bell) => { with(|a| a.news = false); bar::keys(&[VK_LWIN, b'N' as u16]) }
-                Some(Hot::Gear) => open_panel(),
+                Some(Hot::Rec) => { with(|a| a.record()); }
+                Some(Hot::Gear) => { open_panel(); with(|a| if a.fresh.is_some() { a.act(Act::Page(7)) }); }
+                // o som muda na hora; a lista confirma logo depois
+                Some(Hot::Out(i)) => { with(|a| { if let Some(o) = a.outs.get(i).cloned() { if sys::set_output(&o) { for (j, q) in a.outs.iter_mut().enumerate() { q.on = i == j } } } a.ask_audio(true); a.wake_notch() }); }
                 Some(Hot::Tab(i)) => { with(|a| a.set_tab(i)); }
                 Some(Hot::Shot(i)) => { with(|a| if let Some(s) = a.shots.get(i) { shots::full(a.main as isize, WM_SHOTS, s.path.clone()) }); }
+                Some(Hot::Pin(i)) => { with(|a| a.pin_clip(i)); }
                 Some(Hot::Del(i)) => { with(|a| a.notch_del(i)); }
                 Some(Hot::Quiet(i)) => { with(|a| { if let Some(c) = a.mix.get_mut(i) { c.mute ^= true; sys::set_session(&c.exe, None, Some(c.mute)) } a.wake_notch() }); }
                 Some(Hot::Row(i)) => match tab {
                     1 => if let Some(Some(id)) = with(|a| a.notes.get(i).map(|n| n.aumid.clone())) { if !id.is_empty() { launch(&format!("shell:AppsFolder\\{id}")) } },
                     3 => if let Some(Some(f)) = with(|a| a.cfg.shelf.get(i).cloned()) { launch(&f) },
-                    4 => if let Some(Some((s, m))) = with(|a| a.clips.get(i).cloned().map(|s| (s, a.main))) { clip::write(m, &s) },
+                    4 => if let Some(Some((s, m))) = with(|a| a.clips.get(i).cloned().map(|s| (s, a.main))) { s.put(m) },
                     _ => {}
                 },
                 Some(Hot::Btn(i)) => match (tab, i) {
@@ -1740,7 +1971,9 @@ unsafe extern "system" fn notch_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
                     (2, _) => launch("ms-settings:sound"),
                     (3, _) => { with(|a| { a.cfg.shelf.clear(); a.cfg.save(); a.wake_notch() }); }
                     (4, 0) if with(|a| !a.cfg.clip) == Some(true) => { with(|a| a.set_clip(true)); }
-                    (4, 0) if with(|a| !a.clips.is_empty()) == Some(true) => { with(|a| { a.clips.clear(); a.wake_notch() }); }
+                    (4, 0) => open_finder(true),
+                    // os fixados ficam
+                    (4, 1) => { with(|a| { a.clips.retain(|c| c.pin); a.wake_notch() }); }
                     (5, i) => ask_dialog([5, 15, 30, 60, 120][i.min(4)]),
                     _ => {}
                 },
@@ -1750,10 +1983,12 @@ unsafe extern "system" fn notch_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
         }
         WM_CAPTURECHANGED => { with(|a| if let Some(n) = &mut a.notch { n.drag = None; n.press = None }); 0 }
         WM_MOUSEWHEEL if with(|a| a.notch.as_ref().is_some_and(|n| n.big && n.tab > 0)) == Some(true) => {
+            let turn = wheel(w, 90);
+            if turn == 0 { return 0 }
             with(|a| {
                 let Some(n) = &mut a.notch else { return };
                 let c = [0, a.notes.len(), a.mix.len(), a.cfg.shelf.len(), a.clips.len(), a.cfg.reminders.len()][n.tab];
-                let up = (w >> 16) as i16 > 0;
+                let up = turn > 0;
                 let step = |v: usize, max: usize| if up { v.saturating_sub(1) } else { (v + 1).min(max) };
                 if n.tab == 4 && matches!(n.hover, Some(Hot::Shot(_))) { n.shot0 = step(n.shot0, a.shots.len().saturating_sub(notch::SHOTS)) }
                 else { n.top = step(n.top, c.saturating_sub(notch::rows(n.tab, !a.shots.is_empty()))) }
@@ -1762,7 +1997,9 @@ unsafe extern "system" fn notch_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> L
             0
         }
         WM_MOUSEWHEEL => {
-            if let Some((v, _)) = sys::volume() { sys::set_volume(v + if (w >> 16) as i16 > 0 { 4 } else { -4 }); }
+            let n = wheel(w, 0);
+            if n == 0 { return 0 }
+            if let Some((v, _)) = sys::volume() { sys::set_volume(v + n * 4); }
             with(|a| a.check_volume());
             0
         }
@@ -1801,6 +2038,9 @@ fn ask_submit() {
         let Some(q) = &mut a.ask else { return };
         q.moving = true;
         if empty { q.note = "Escreva alguma coisa primeiro.".into(); return a.kick() }
+        let (day, row) = (q.day, q.row);
+        let event = (kind == ask::Kind::Event).then(|| { let (h, m, t) = daily::split_time(&s); (daily::to_unix(day, h, m), if t.is_empty() { "Compromisso".to_string() } else { t }) });
+        if event.as_ref().is_some_and(|e| e.0 <= unix()) { q.note = "Esse horário já passou. Escreva outro, como 18:30.".into(); return a.kick() }
         if kind == ask::Kind::City { q.note = "Buscando...".into(); q.busy = true } else { q.closing = true }
         match kind {
             ask::Kind::City => {
@@ -1809,10 +2049,26 @@ fn ask_submit() {
                 std::thread::spawn(move || { *CITY.lock().unwrap() = Some(weather::find_city(&s)); unsafe { PostMessageW(main as HWND, WM_CITY, 0, 0) }; });
             }
             ask::Kind::Task => { a.cfg.tasks.push((false, s.clone())); a.task_from = a.cfg.tasks.len().saturating_sub(widgets::TASKS); a.cfg.save(); a.draw_kind(5) }
+            ask::Kind::Event => if let Some(e) = event { a.cfg.reminders.push(e); a.cfg.reminders.sort_by_key(|r| r.0); a.cfg.save(); a.draw_kind(7); a.wake_notch() },
+            ask::Kind::Note => {
+                match row.and_then(|r| a.cfg.stickies.get_mut(r)) { Some(q) => *q = s.clone(), None => { a.cfg.stickies.insert(0, s.clone()); a.daily.note_from = 0 } }
+                a.cfg.save();
+                a.draw_kind(9)
+            }
+            // só o nome repetido é trocado; o resto fica
+            ask::Kind::Layout => {
+                let slots = a.bar.as_ref().map(|b| arrange::capture(&b.items)).unwrap_or_default();
+                a.cfg.layouts.retain(|l| l.name != s);
+                a.cfg.layouts.push(arrange::Layout { name: s.clone(), slots });
+                if a.cfg.layouts.len() > 6 { a.cfg.layouts.remove(0); }
+                a.cfg.save();
+                a.paint_panel()
+            }
             ask::Kind::Remind => {
                 a.cfg.reminders.push((unix() + ask::TIMES[chip.min(4)].0 * 60, if s.is_empty() { "Lembrete".into() } else { s.clone() }));
                 a.cfg.reminders.sort_by_key(|r| r.0);
                 a.cfg.save();
+                a.draw_kind(7);
                 a.wake_notch()
             }
         }
@@ -1873,6 +2129,108 @@ unsafe extern "system" fn ask_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRE
     }
 }
 
+unsafe extern "system" fn pet_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match m {
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+        WM_LBUTTONDOWN => { with(|a| { if let Some(p) = &mut a.pet { p.poke() } SetTimer(a.main, PET, 15, None); }); 0 }
+        WM_RBUTTONUP => { open_panel(); with(|a| a.act(Act::Page(6))); 0 }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
+// ----------------------------------------------------------- lançador rápido
+fn open_finder(clips: bool) {
+    unsafe {
+        // o mesmo atalho fecha
+        if with(|a| a.finder.as_mut().is_some_and(|f| { let open = !f.closing; f.closing = true; f.moving = true; open })) == Some(true) { with(|a| a.kick()); return }
+        if let Some(h) = with(|a| a.finder.take().map(|f| f.hwnd)).flatten() { DestroyWindow(h); }
+        let d = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW, wide("MyWinFind").as_ptr(), wide("MyWin").as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hinst(), null());
+        if d.is_null() { return }
+        let (mut p, mut pick) = (POINT { x: 0, y: 0 }, None);
+        GetCursorPos(&mut p);
+        with(|a| {
+            // abre no monitor em que a pessoa está
+            pick = a.mons.iter().find(|m| p.x >= m.rc.left && p.x < m.rc.right && p.y >= m.rc.top && p.y < m.rc.bottom).or(a.mons.first()).copied();
+            if let Some(m) = pick { a.finder = Some(finder::Finder::new(d, m.dpi, m.rc)); if let Some(f) = &mut a.finder { f.clips = clips; f.mouse = (p.x, p.y) } a.find(false) }
+            if clips { return }
+            if a.games.is_none() { games::scan(a.main as isize, WM_FEED, 3) }
+            finder::scan(a.main as isize, WM_FIND);
+        });
+        ShowWindow(d, SW_SHOW);
+        bar::activate(d);
+        SetTimer(d, 1, 530, None);
+    }
+}
+fn finder_go() {
+    let Some(Some(f)) = with(|a| a.finder.as_ref().filter(|f| !f.closing).and_then(|f| f.list.get(f.sel).cloned())) else { return };
+    with(|a| {
+        if let finder::Do::Run(p, _) = &f.act {
+            *a.cfg.uses.entry(p.clone()).or_insert(0) += 1;
+            // guarda só o que mais se usa
+            if a.cfg.uses.len() > 80 { if let Some(k) = a.cfg.uses.iter().filter(|q| q.0 != p).min_by_key(|q| *q.1).map(|q| q.0.clone()) { a.cfg.uses.remove(&k); } }
+            a.cfg.save()
+        }
+        if let Some(q) = &mut a.finder { q.closing = true; q.moving = true }
+        a.kick()
+    });
+    match f.act {
+        finder::Do::Run(p, args) => launch_with(&p, &args),
+        finder::Do::Copy(s) => if let Some(m) = with(|a| a.main) { clip::write(m, &s) },
+        finder::Do::Web(q) => launch(&format!("https://www.google.com/search?q={}", q.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>())),
+        finder::Do::Cmd(0) => open_panel(),
+        finder::Do::Cmd(1) => ask_dialog(15),
+        finder::Do::Cmd(2) => ask_dialog(0),
+        finder::Do::Cmd(3) => { unsafe { windows_sys::Win32::System::Shutdown::LockWorkStation() }; }
+        finder::Do::Cmd(4) => launch("ms-settings:"),
+        finder::Do::Cmd(6) => { with(|a| a.record()); }
+        finder::Do::Cmd(7) => open_ask(ask::Kind::Layout, "", 0),
+        finder::Do::Cmd(8) => open_finder(true),
+        finder::Do::Layout(n) => { with(|a| if let Some(i) = a.cfg.layouts.iter().position(|l| l.name == n) { a.arrange(i) }); }
+        finder::Do::Cmd(_) => launch("shell:RecycleBinFolder"),
+    }
+}
+unsafe extern "system" fn find_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // o texto mudou: procura de novo; o resto só redesenha
+    let edit = |f: &dyn Fn(&mut finder::Finder)| { with(|a| { let Some(q) = &mut a.finder else { return }; if q.closing { return } let old = q.value(); f(q); q.moving = true; if q.value() != old { a.find(false) } a.kick() }); };
+    match m {
+        WM_KEYDOWN => {
+            let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+            match w as u16 {
+                VK_ESCAPE => edit(&|q| q.closing = true),
+                VK_RETURN => finder_go(),
+                VK_UP => edit(&|q| q.step(-1)),
+                VK_DOWN | VK_TAB => edit(&|q| q.step(1)),
+                VK_LEFT => edit(&|q| q.go(-1)),
+                VK_RIGHT => edit(&|q| q.go(1)),
+                VK_HOME => edit(&|q| q.go(-2)),
+                VK_END => edit(&|q| q.go(2)),
+                VK_DELETE => edit(&|q| q.erase(true)),
+                0x41 if ctrl => edit(&|q| q.select()),
+                0x56 if ctrl => if let Some(s) = clip::paste(h) { edit(&|q| q.insert(&s)) },
+                _ => {}
+            }
+            0
+        }
+        WM_CHAR => {
+            if w == 8 { edit(&|q| q.erase(false)) } else if w >= 32 && w != 127 { if let Some(c) = char::from_u32(w as u32) { edit(&|q| q.insert(&c.to_string())) } }
+            0
+        }
+        WM_MOUSEMOVE => {
+            // o Windows avisa "movimento" quando a janela se redesenha sob o mouse parado; isso não pode tirar a seleção das setas
+            let mut p = POINT { x: 0, y: 0 };
+            GetCursorPos(&mut p);
+            if with(|a| a.finder.as_mut().is_some_and(|q| std::mem::replace(&mut q.mouse, (p.x, p.y)) != (p.x, p.y))) != Some(true) { return 0 }
+            let y = (l >> 16 & 0xFFFF) as i16 as i32; if with(|a| a.finder.as_ref().and_then(|q| q.at(y).filter(|i| *i != q.sel))).flatten().is_some() { edit(&|q| if let Some(i) = q.at(y) { q.sel = i }) } 0 }
+        WM_LBUTTONUP => { let y = (l >> 16 & 0xFFFF) as i16 as i32; if with(|a| a.finder.as_mut().is_some_and(|q| q.at(y).map(|i| q.sel = i).is_some())) == Some(true) { finder_go() } 0 }
+        WM_MOUSEWHEEL => { let n = wheel(w, 60); if n != 0 { edit(&|q| q.step(-n)) } 0 }
+        WM_TIMER => { edit(&|q| q.blink ^= true); 0 }
+        // clicou fora: fecha
+        WM_ACTIVATE if w & 0xFFFF == 0 => { edit(&|q| q.closing = true); 0 }
+        WM_CLOSE => { edit(&|q| q.closing = true); 0 }
+        _ => DefWindowProcW(h, m, w, l),
+    }
+}
+
 // ------------------------------------------------------------------- janelas
 unsafe extern "system" fn wall_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match m {
@@ -1887,6 +2245,23 @@ unsafe extern "system" fn wall_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         _ => DefWindowProcW(h, m, w, l),
     }
+}
+
+/// Passos da rodinha: positivo sobe. O touchpad manda muitos movimentos pequenos; eles são somados até valer um passo inteiro.
+/// `pause` é o tempo mínimo entre passos, em ms: o embalo do touchpad não atropela a lista.
+fn wheel(w: WPARAM, pause: u64) -> i32 {
+    thread_local!(static SUM: std::cell::Cell<(i32, u64, u64)> = const { std::cell::Cell::new((0, 0, 0)) });
+    let d = (w >> 16) as u16 as i16 as i32;
+    let t = unsafe { GetTickCount64() };
+    let (mut sum, last, step) = SUM.get();
+    // parou ou mudou de sentido: começa de novo
+    if t - last > 300 || (sum ^ d) < 0 { sum = 0 }
+    sum += d;
+    let n = sum / WHEEL_DELTA as i32;
+    if n == 0 { SUM.set((sum, t, step)); return 0 }
+    if t - step < pause { SUM.set((0, t, step)); return 0 }
+    SUM.set((sum % WHEEL_DELTA as i32, t, t));
+    if pause > 0 { n.signum() } else { n }
 }
 
 unsafe extern "system" fn widget_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -1933,7 +2308,36 @@ unsafe extern "system" fn widget_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> 
                 Some((3, Some(widgets::Spot::Item(i)))) => if let Some(Some(u)) = with(|a| a.heads.as_ref().and_then(|v| v.get(a.heads_from + i)).map(|n| n.link.clone())) { launch(&u) },
                 Some((3, _)) if no_city && with(|a| a.cfg.topic == 1) == Some(true) => city_dialog(),
                 Some((4, Some(widgets::Spot::Item(i)))) => { with(|a| { a.cfg.coins[i] = (a.cfg.coins[i] + 1) % feeds::COINS.len() as u8; a.cfg.save(); a.draw_kind(4) }); }
+                Some((6, Some(widgets::Spot::Item(i)))) => {
+                    let go = with(|a| {
+                        if a.going.1 > 7 { return None } // clique repetido não abre duas vezes
+                        let g = a.games.as_ref()?.get(a.games_from + i)?.clone();
+                        a.going = (g.name.clone(), 10);
+                        a.games_in = 30;
+                        a.draw_kind(6);
+                        Some(g)
+                    }).flatten();
+                    if let Some(g) = go { launch_with(&g.run, &g.args) }
+                }
                 Some((5, Some(widgets::Spot::Add))) => ask_dialog(0),
+                Some((7, Some(widgets::Spot::Head))) => { with(|a| { a.daily.off = 0; a.draw_kind(7) }); }
+                Some((7, Some(widgets::Spot::Item(i)))) => if let Some(Some(d)) = with(|a| daily::cell(daily::today(), a.daily.off, i)) {
+                    if d >= daily::today() { open_ask(ask::Kind::Event, "", 0); with(|a| { if let Some(q) = &mut a.ask { q.day = d; q.head = format!("Dia {} de {}", d.2, widgets::MON[d.1 as usize - 1]) } a.draw_ask(0.0); a.kick() }); }
+                },
+                Some((8, Some(s))) => { with(|a| {
+                    let (f, t) = (&mut a.daily.focus, unix());
+                    match s { widgets::Spot::Item(0) => f.toggle(t), widgets::Spot::Item(_) => f.reset(), _ if !f.started(t) => { f.cycle(); a.cfg.focus_len = f.len; a.cfg.save() } _ => return }
+                    a.draw_kind(8)
+                }); }
+                Some((9, Some(widgets::Spot::Add))) => open_ask(ask::Kind::Note, "", 0),
+                Some((9, Some(widgets::Spot::Item(i)))) => if let Some(Some((r, s))) = with(|a| { let r = a.daily.note_from + i; a.cfg.stickies.get(r).map(|s| (r, s.clone())) }) { open_ask(ask::Kind::Note, &s, 0); with(|a| if let Some(q) = &mut a.ask { q.row = Some(r) }); },
+                Some((9, Some(widgets::Spot::Del(i)))) => { with(|a| {
+                    let r = a.daily.note_from + i;
+                    if r < a.cfg.stickies.len() { a.cfg.stickies.remove(r); }
+                    a.daily.note_from = a.daily.note_from.min(a.cfg.stickies.len().saturating_sub(widgets::NOTES));
+                    a.cfg.save();
+                    a.draw_kind(9)
+                }); }
                 Some((5, Some(s))) => { with(|a| {
                     match s {
                         widgets::Spot::Item(i) => if let Some(q) = a.cfg.tasks.get_mut(a.task_from + i) { q.0 ^= true },
@@ -1949,11 +2353,16 @@ unsafe extern "system" fn widget_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> 
         }
         WM_MOUSELEAVE => { with(|a| a.hover_widget(h, None)); 0 }
         WM_MOUSEWHEEL => {
-            let down = ((w >> 16) as i16) < 0;
+            let n = wheel(w, 140);
+            if n == 0 { return 0 }
+            let down = n < 0;
             let step = |v: usize, n: usize, show: usize| if down { (v + 1).min(n.saturating_sub(show)) } else { v.saturating_sub(1) };
             with(|a| match a.widgets.iter().find(|q| q.hwnd == h).map(|q| q.kind) {
                 Some(3) => { let v = step(a.heads_from, a.heads.as_ref().map_or(0, |v| v.len()), widgets::NEWS); if v != a.heads_from { a.heads_from = v; a.draw_kind(3); a.fetch_photos() } }
                 Some(5) => { let v = step(a.task_from, a.cfg.tasks.len(), widgets::TASKS); if v != a.task_from { a.task_from = v; a.draw_kind(5) } }
+                Some(6) => { let v = step(a.games_from, a.games.as_ref().map_or(0, |v| v.len()), widgets::GAMES); if v != a.games_from { a.games_from = v; a.draw_kind(6) } }
+                Some(7) => { let v = (a.daily.off - n).clamp(-12, 24); if v != a.daily.off { a.daily.off = v; a.draw_kind(7) } }
+                Some(9) => { let v = step(a.daily.note_from, a.cfg.stickies.len(), widgets::NOTES); if v != a.daily.note_from { a.daily.note_from = v; a.draw_kind(9) } }
                 _ => {}
             });
             0
@@ -1968,7 +2377,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
     thread_local!(static TASKBAR: u32 = unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
     thread_local!(static HOOK: u32 = unsafe { RegisterWindowMessageW(wide("SHELLHOOK").as_ptr()) });
     match m {
-        WM_TIMER => { with(|a| match w { FRAME => a.frame(), PEEK => a.peek_tick(), TRAY => a.tray_tick(), HOT => a.hot_tick(), NOTCH => { a.notch_tick(); if a.probe > 0 { a.probe -= 1; a.check_volume() } } _ => a.tick() }); 0 }
+        WM_TIMER => { with(|a| match w { FRAME => a.frame(), PEEK => a.peek_tick(), TRAY => a.tray_tick(), HOT => a.hot_tick(), PET => a.pet_tick(), NOTCH => { a.notch_tick(); if a.probe > 0 { a.probe -= 1; a.check_volume() } } _ => a.tick() }); 0 }
         WM_ANIM => { anim::taken(); with(|a| if a.animating { a.animate() }); 0 }
         WM_SHOTS if w == 1 => {
             let Some((path, iw, ih, px)) = shots::FULL.lock().unwrap().take() else { return 0 };
@@ -1976,10 +2385,39 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
             0
         }
         WM_SHOTS => {
-            if let Some((v, fresh)) = shots::NEW.lock().unwrap().take() { with(|a| { a.shots = v; if fresh { a.shot_at = unix(); a.notch_event(Event::Shot) } else { a.wake_notch() } }); }
+            if let Some((v, fresh)) = shots::NEW.lock().unwrap().take() { with(|a| { a.shots = v; if fresh { a.shot_at = unix(); let t = a.shot_at; a.clips.retain(|c| c.img.is_none() || t - c.at > 6); a.notch_event(Event::Shot) } else { a.wake_notch() } }); }
             0
         }
         WM_AUDIO => { with(|a| a.audio_in()); 0 }
+        WM_HOTKEY => { if w == 2 { with(|a| a.record()); } else { open_finder(false) } 0 }
+        WM_REC => {
+            with(|a| {
+                a.show_rec(false);
+                let Some(r) = rec::DONE.lock().unwrap().take() else { return };
+                let m = match r {
+                    // o vídeo fica na aba Arquivos, pronto para arrastar
+                    Ok(p) => { let n = std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(); a.cfg.shelf.insert(0, p); a.cfg.shelf.truncate(30); a.cfg.save(); ("Gravação salva".to_string(), n) }
+                    Err(e) => ("Não deu para gravar".into(), e),
+                };
+                if let Some(n) = &mut a.notch { n.msg = m }
+                a.notch_event(Event::Video)
+            });
+            0
+        }
+        WM_FIND if w == 2 => { let v = std::mem::take(&mut *OPEN.lock().unwrap()); for p in v { launch(&p) } 0 }
+        WM_FIND => { with(|a| { if w == 1 { if let Some(f) = &mut a.finder { f.take_pics() } a.kick() } else { a.find(true) } }); 0 }
+        WM_ICON => {
+            let v = std::mem::take(&mut *bar::LATE.lock().unwrap());
+            with(|a| {
+                for (exe, art) in v {
+                    // o app já fechou: não guarda
+                    if exe.starts_with("win:") && !a.icons.contains_key(&exe) { continue }
+                    if let Some(b) = &mut a.bar { b.greet(&exe) } a.icons.insert(exe, Some(art)); }
+                a.draw_bar(); a.kick(); a.wake_notch();
+                if a.panel.is_some() { a.paint_panel() }
+            });
+            0
+        }
         WM_TRAY => { match l as u32 & 0xFFFF { WM_RBUTTONUP => menu(h), WM_LBUTTONUP => open_panel(), _ => {} } 0 }
         WM_PAGE => { open_panel(); 0 }
         WM_CMD => { with(|a| a.command(w)); 0 }
@@ -2010,7 +2448,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
                 // 5 = o Windows está aceitando avisos (sem jogo, apresentação ou silêncio)
                 let mut q = 0;
                 SHQueryUserNotificationState(&mut q);
-                if new { a.noted_at = unix(); a.news = true }
+                if new { a.noted_at = unix(); a.news = true; if a.gaming { a.missed += 1 } }
                 if new && q == 5 {
                     let m = a.notes.first().map(|n| (n.app.clone(), if n.title.is_empty() { n.body.clone() } else { n.title.clone() })).unwrap_or_default();
                     if let Some(n) = &mut a.notch { n.msg = m }
@@ -2021,7 +2459,10 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_CLIPBOARDUPDATE => {
             if with(|a| a.cfg.clip) == Some(true) {
-                if let Some(s) = clip::read(h) { with(|a| { a.clips.retain(|c| *c != s); a.clips.insert(0, s); a.clips.truncate(20); a.copied_at = unix(); a.wake_notch() }); }
+                let t = unix();
+                // print já aparece na fileira de prints: não repete aqui
+                let c = clip::read(h).map(|s| clip::Clip::text(s, false, t)).or_else(|| if with(|a| t - a.shot_at < 6) == Some(true) { None } else { clip::read_image(h, t) });
+                if let Some(c) = c { with(|a| { clip::add(&mut a.clips, c); a.copied_at = t; a.wake_notch() }); }
             }
             0
         }
@@ -2039,7 +2480,23 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         }
         WM_STATS => { with(|a| { let s = *STATS.lock().unwrap(); if s != a.stats { a.stats = s; a.kick() } }); 0 }
         WM_FEED => {
-            with(|a| if w == 2 {
+            with(|a| if w == 5 {
+                let Some(v) = daily::POWER.lock().unwrap().take() else { return };
+                // avisa uma vez quando um aparelho fica com pouca carga
+                let low = v.iter().find(|p| p.pct <= 15 && !a.low.contains(&p.name)).cloned();
+                a.low.retain(|n| v.iter().any(|p| p.name == *n && p.pct <= 25));
+                if let Some(p) = low { a.low.push(p.name.clone()); if let Some(n) = &mut a.notch { n.msg = (p.name, format!("bateria em {}%", p.pct)) } a.notch_event(Event::Note) }
+                if v != a.daily.power { a.daily.power = v; a.draw_kind(10) }
+            } else if w == 4 {
+                a.fresh = update::FOUND.lock().unwrap().take();
+                let Some(v) = a.fresh.clone() else { return };
+                // avisa uma vez por versão; o botão na página Geral continua lá
+                if a.cfg.told != v { a.cfg.told = v.clone(); a.cfg.save(); if let Some(n) = &mut a.notch { n.msg = (format!("MyWin {v} saiu"), "veja na engrenagem".into()) } a.notch_event(Event::Update) }
+                a.paint_panel()
+            } else if w == 3 {
+                let v = games::FOUND.lock().unwrap().take();
+                if v.is_some() && v != a.games { a.games = v; a.games_from = 0; a.draw_kind(6) }
+            } else if w == 2 {
                 let got: Vec<_> = PHOTOS.lock().unwrap().drain(..).collect();
                 a.photos.extend(got);
                 a.draw_kind(3)
@@ -2085,7 +2542,8 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LR
         WM_DISPLAYCHANGE => { with(|a| a.retry = true); 0 }
         WM_DESTROY => {
             tray(h, NIM_DELETE);
-            with(|a| a.teardown());
+            rec::finish(); // fecha o vídeo direito antes de sair
+            with(|a| { a.teardown(); if let Some(p) = a.pet.take() { DestroyWindow(p.hwnd); } });
             bar::ghost(false);
             bar::show_native(true);
             PostQuitMessage(0);
@@ -2126,10 +2584,12 @@ fn preview(dir: &str) {
         let sample: Vec<feeds::News> = [("Prefeitura abre inscrições para cursos gratuitos de programação no centro", "Jornal de Exemplo", 25), ("Time da casa vence de virada e assume a liderança do campeonato estadual", "Esporte Exemplo", 130), ("Feira do livro começa amanhã", "Portal Exemplo", 1500)].iter().map(|s| feeds::News { title: s.0.into(), source: s.1.into(), link: String::new(), image: if s.2 == 25 { "a".into() } else { String::new() }, at: 100_000_000 - s.2 * 60 }).collect();
         let shots = HashMap::from([("a".to_string(), std::sync::Arc::new((0..photo::SIDE * photo::SIDE).map(|i| { let (x, y) = (i % photo::SIDE, i / photo::SIDE); im.px[((y * 2 + 60) * im.w + x * 2 + 200) as usize] }).collect::<Vec<u32>>()))]);
         let rates = [Some(feeds::Rate { value: 5.65, change: 0.06 }), Some(feeds::Rate { value: 6.06, change: 0.27 }), Some(feeds::Rate { value: 280750.0, change: -0.36 })];
+        let play = games::sample();
         let tasks = [(true, "Pagar a internet".to_string()), (false, "Comprar café".to_string()), (false, "Responder o e-mail do curso de inglês".to_string())];
         for glass in [false, true] { for k in 0..widgets::COUNT {
-            let (x, y) = if k < 3 { (if glass { 1104 } else { 24 }, 24 + k as i32 * 116) } else { (if glass { 740 } else { 290 }, [24, 244, 360][k - 3]) };
-            let d = Data { news: Some(&sample), from: 0, photos: &shots, topic: 0, unix: 100_000_000, rates: &rates, coins: [0, 1, 2], tasks: &tasks, task_from: 0, hover: (k == 5).then_some(widgets::Spot::Item(1)), now: Now { hour: 21, min: 47, day: 27, month: 3, dow: 6 }, weather: Some(&we), city: "São Paulo", stats: stats::Stats { cpu: 34, ram: 92, gpu: Some(20) } };
+            let (x, y) = if k < 3 { (if glass { 1104 } else { 24 }, 24 + k as i32 * 116) } else { (if glass { 740 } else { 290 }, [24, 244, 360, 560, 560, 560, 560, 560][k - 3]) };
+            if k > 6 { continue } // estes têm amostra própria nos testes
+            let d = Data { news: Some(&sample), from: 0, photos: &shots, topic: 0, unix: 100_000_000, rates: &rates, coins: [0, 1, 2], tasks: &tasks, task_from: 0, games: Some(&play), games_from: 0, going: "", hover: (k >= 5).then_some(widgets::Spot::Item(1)), now: Now { hour: 21, min: 47, day: 27, month: 3, dow: 6 }, weather: Some(&we), city: "São Paulo", stats: stats::Stats { cpu: 34, ram: 92, gpu: Some(20) }, daily: &Default::default(), reminders: &[], stickies: &[], pc: Some(80) };
             let lk = Config { theme: ti, glass, ..Default::default() }.look();
             let c = widgets::render(k, 2, &lk, &d, Some((&im, x as f32, y as f32, s as f32)));
             for j in 0..c.h { for i in 0..c.w {
@@ -2165,6 +2625,8 @@ fn main() {
         register("MyWinBar", Some(bar_proc));
         register("MyWinIsle", Some(bar_proc));
         register("MyWinAsk", Some(ask_proc));
+        register("MyWinPet", Some(pet_proc));
+        register("MyWinFind", Some(find_proc));
         register("MyWinNotch", Some(notch_proc));
         register("MyWinPeek", Some(peek_proc));
         register("MyWinTip", Some(DefWindowProcW));
@@ -2173,10 +2635,10 @@ fn main() {
         let h = CreateWindowExW(WS_EX_TOOLWINDOW, wide("MyWinMain").as_ptr(), wide("MyWin").as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), hinst(), null());
         if h.is_null() { return }
         APP.with(|a| *a.borrow_mut() = Some(App {
-            main: h, cfg: Config::load(), mons: vec![], walls: vec![], widgets: vec![], t: 0.0, wall_t: 1.0, shell_at: 0, launch_at: 0, newborn: None, news: false, note_app: String::new(), by_note: false, running_fps: 0,
-            on_battery: false, last_min: 99, weather: None, weather_in: 1, heads: None, heads_from: 0, perf: vec![], photos: HashMap::new(), asked: vec![], known: vec![], news_in: 1, rates: vec![], money_in: 1, task_from: 0, whover: None, stats: Default::default(), drag: None, ask: None, retry: false,
-            seating: vec![], rings: vec![], outlined: null_mut(), tray_step: 0, tray_again: false, animating: false, last: 0.0, fresh_run: true, audio: None, look: Config::default().look(), look_from: Config::default().look(), look_t: 1.0, shown: [0.0; 3], seats: vec![],
-            preview: None, wait: 0, press: None, hold: None, gaps: vec![], notes: vec![], notes_seen: None, mix: vec![], clips: vec![], shots: vec![], shot_at: 0, announced: String::new(), copied_at: 0, noted_at: 0, open_app: String::new(), used: false, nticks: 0, pin_time: None, notch: None, media: None, player: media::start(h as isize, WM_MEDIA), probe: 0, bar: None, panel: None, icons: HashMap::new(),
+            main: h, cfg: Config::load(), mons: vec![], walls: vec![], widgets: vec![], t: 0.0, wall_t: 1.0, shell_at: 0, launch_at: 0, newborn: None, start_wait: false, news: false, note_app: String::new(), by_note: false, running_fps: 0,
+            on_battery: false, last_min: 99, weather: None, weather_in: 1, heads: None, heads_from: 0, perf: vec![], photos: HashMap::new(), asked: vec![], known: vec![], news_in: 1, rates: vec![], money_in: 1, task_from: 0, games: None, games_from: 0, games_in: 1, going: (String::new(), 0), whover: None, stats: Default::default(), drag: None, ask: None, retry: false,
+            seating: vec![], rings: vec![], outlined: null_mut(), tray_step: 0, tray_again: false, tray_from: null_mut(), animating: false, last: 0.0, fresh_run: true, audio: None, look: Config::default().look(), look_from: Config::default().look(), look_t: 1.0, shown: [0.0; 3], seats: vec![],
+            preview: None, wait: 0, press: None, hold: None, gaps: vec![], notes: vec![], notes_seen: None, mix: vec![], clips: vec![], daily: Default::default(), low: vec![], power_in: 3, shots: vec![], shot_at: 0, announced: String::new(), copied_at: 0, noted_at: 0, open_app: String::new(), used: false, nticks: 0, job: None, pet: None, pet_at: 0.0, finder: None, keys: 0, gaming: false, beats: 0, front: (0, false), idle: 0, missed: 0, outs: vec![], fresh: None, update_in: 60, pin_time: None, notch: None, media: None, player: media::start(h as isize, WM_MEDIA), probe: 0, bar: None, panel: None, icons: HashMap::new(),
         }));
         // a interface passa na frente do trabalho comum de outros apps; o uso continua baixo
         { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL); }
@@ -2184,7 +2646,7 @@ fn main() {
         with(|a| a.audio = Some(audio_thread(h as isize)));
         shots::watch(h as isize, WM_SHOTS);
         tray(h, NIM_ADD);
-        with(|a| { anim::ON.store(a.cfg.anim, Ordering::Relaxed); a.look = a.cfg.look(); a.build() });
+        with(|a| { anim::ON.store(a.cfg.anim, Ordering::Relaxed); a.look = a.cfg.look(); a.daily.focus.len = a.cfg.focus_len; a.daily.focus.reset(); a.clips = a.cfg.pinned.iter().map(|s| clip::Clip::text(s.clone(), true, 0)).collect(); a.sync_keys(); a.build(); a.sync_pet() });
         SetTimer(h, TICK, 1000, None);
         RegisterShellHookWindow(h);
         autostart_fix();

@@ -1,6 +1,6 @@
 [package]
 name = "mywin"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "Personaliza o Windows com pixel art: wallpaper, barra, widgets e notch"
 license = "MIT"
@@ -19,7 +19,7 @@ windows-sys = { version = "0.59", features = [
   "Win32_UI_Shell", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_LibraryLoader",
   "Win32_System_Registry", "Win32_System_Threading", "Win32_System_SystemInformation",
   "Win32_System_Power", "Win32_System_Performance", "Win32_Networking_WinHttp", "Win32_Security",
-  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_NetworkManagement_Ndis", "Win32_Storage_FileSystem", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_Graphics_GdiPlus", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Shell_Common", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug" ] }
+  "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Ole", "Win32_System_SystemServices", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_NetworkManagement_Ndis", "Win32_Storage_FileSystem", "Win32_UI_Controls", "Win32_UI_Controls_Dialogs", "Win32_Graphics_GdiPlus", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_Shell_Common", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Diagnostics_Debug", "Win32_System_Shutdown", "Win32_System_Time" ] }
 
 [build-dependencies]
 embed-manifest = "1"

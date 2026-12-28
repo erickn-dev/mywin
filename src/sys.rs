@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use std::ptr::null_mut;
 use windows_sys::core::GUID;
 use windows_sys::Win32::NetworkManagement::IpHelper::{GetBestInterface, GetIfEntry, MIB_IFROW};
-use windows_sys::Win32::System::Com::CoCreateInstance;
+use windows_sys::Win32::System::Com::{CoCreateInstance, CoTaskMemFree};
 
 type P = *mut c_void;
 unsafe fn vt<T: Copy>(o: P, i: usize) -> T { std::mem::transmute_copy(&*(*(o as *const *const P)).add(i)) }
@@ -43,6 +43,76 @@ pub fn set_volume(pct: i32) {
         if pct > 0 { vt::<unsafe extern "system" fn(P, i32, *const GUID) -> i32>(v, 14)(v, 0, std::ptr::null()); }
         Some(())
     });
+}
+
+/// Uma saída de som ligada ao PC.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Out { id: Vec<u16>, pub name: String, pub on: bool }
+
+unsafe fn dev_id(d: P) -> Vec<u16> {
+    let mut s: *mut u16 = null_mut();
+    if vt::<unsafe extern "system" fn(P, *mut *mut u16) -> i32>(d, 5)(d, &mut s) < 0 || s.is_null() { return vec![] }
+    let n = (0..).take_while(|&i| *s.add(i) != 0).count();
+    let v = std::slice::from_raw_parts(s, n + 1).to_vec();
+    CoTaskMemFree(s as _);
+    v
+}
+/// "Fones de ouvido (Realtek Audio)" vira "Fones de ouvido".
+fn short(s: &str) -> String { s.split(" (").next().unwrap_or(s).trim().to_string() }
+pub fn outputs() -> Vec<Out> {
+    let mut out: Vec<Out> = vec![];
+    unsafe {
+        let (mut en, mut col, mut cur): (P, P, P) = (null_mut(), null_mut(), null_mut());
+        CoCreateInstance(&GUID::from_u128(0xBCDE0395_E52F_467C_8E3D_C4579291692E), null_mut(), 23, &GUID::from_u128(0xA95664D2_9614_4F35_A746_DE8DB63617E6), &mut en);
+        if en.is_null() { return out }
+        vt::<unsafe extern "system" fn(P, i32, i32, *mut P) -> i32>(en, 4)(en, 0, 1, &mut cur);
+        let now = if cur.is_null() { vec![] } else { dev_id(cur) };
+        vt::<unsafe extern "system" fn(P, i32, u32, *mut P) -> i32>(en, 3)(en, 0, 1, &mut col);
+        let mut n = 0u32;
+        if !col.is_null() { vt::<unsafe extern "system" fn(P, *mut u32) -> i32>(col, 3)(col, &mut n); }
+        for i in 0..n {
+            let (mut d, mut st): (P, P) = (null_mut(), null_mut());
+            vt::<unsafe extern "system" fn(P, u32, *mut P) -> i32>(col, 4)(col, i, &mut d);
+            if d.is_null() { continue }
+            let id = dev_id(d);
+            vt::<unsafe extern "system" fn(P, u32, *mut P) -> i32>(d, 4)(d, 0, &mut st);
+            let mut name = String::new();
+            if !st.is_null() {
+                // PROPVARIANT: o tipo nos 2 primeiros bytes e o ponteiro no oitavo; 31 é texto
+                #[repr(C)] struct Key { g: GUID, id: u32 }
+                let key = Key { g: GUID::from_u128(0xA45C254E_DF1C_4EFD_8020_67D146A850E0), id: 14 };
+                let mut v = [0u64; 3];
+                if vt::<unsafe extern "system" fn(P, *const Key, *mut u64) -> i32>(st, 5)(st, &key, v.as_mut_ptr()) >= 0 && v[0] as u16 == 31 && v[1] != 0 {
+                    let s = v[1] as *const u16;
+                    let n = (0..).take_while(|&i| *s.add(i) != 0).count();
+                    name = String::from_utf16_lossy(std::slice::from_raw_parts(s, n));
+                    CoTaskMemFree(s as _);
+                }
+            }
+            if !id.is_empty() && !name.is_empty() { out.push(Out { on: id == now, id, name }) }
+            release(st);
+            release(d);
+        }
+        release(col);
+        release(cur);
+        release(en);
+    }
+    // o nome curto só serve se não confundir duas saídas
+    let full: Vec<String> = out.iter().map(|o| o.name.clone()).collect();
+    for (i, o) in out.iter_mut().enumerate() { let s = short(&full[i]); if full.iter().filter(|f| short(f) == s).count() == 1 { o.name = s } }
+    out
+}
+/// Troca a saída padrão. O Windows não oferece isso oficialmente; é a mesma interface que o painel de som usa.
+pub fn set_output(o: &Out) -> bool {
+    unsafe {
+        let mut p: P = null_mut();
+        CoCreateInstance(&GUID::from_u128(0x870AF99C_171D_4F9E_AF0D_E63DF40C2BC9), null_mut(), 23, &GUID::from_u128(0xF8679F50_850A_41CF_9C72_430F290290C8), &mut p);
+        if p.is_null() { return false }
+        // som em geral, música e chamadas
+        let ok = (0..3).all(|role| vt::<unsafe extern "system" fn(P, *const u16, i32) -> i32>(p, 13)(p, o.id.as_ptr(), role) >= 0);
+        release(p);
+        ok
+    }
 }
 
 pub fn set_mute(on: bool) { endpoint(|v| unsafe { vt::<unsafe extern "system" fn(P, i32, *const GUID) -> i32>(v, 14)(v, on as i32, std::ptr::null()); Some(()) }); }
@@ -109,5 +179,19 @@ pub fn network() -> u8 {
         r.dwIndex = i;
         if GetIfEntry(&mut r) != 0 { return 2 }
         if r.dwType == 71 { 1 } else { 2 }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    /// Lista as saídas deste PC sem trocar nada: cargo test saidas -- --nocapture --ignored
+    #[test]
+    #[ignore]
+    fn saidas() {
+        unsafe { windows_sys::Win32::System::Ole::OleInitialize(std::ptr::null()) };
+        let v = outputs();
+        for o in &v { println!("SAIDA {} | em uso: {}", o.name, o.on) }
+        assert!(!v.is_empty());
     }
 }

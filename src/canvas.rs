@@ -192,3 +192,12 @@ pub unsafe fn dib(dc: HDC, w: i32, h: i32) -> (HBITMAP, *mut u32) {
     let b = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
     (b, bits as *mut u32)
 }
+
+/// Só para os testes: grava a tela em BMP na pasta temporária.
+#[cfg(test)]
+pub fn dump(c: &Canvas, name: &str) {
+    let mut f = b"BM".to_vec();
+    for q in [c.px.len() as u32 * 4 + 54, 0, 54, 40, c.w as u32, (-c.h) as u32, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend_from_slice(&q.to_le_bytes()) }
+    for p in &c.px { f.extend_from_slice(&(p | 0xFF00_0000).to_le_bytes()) }
+    std::fs::write(std::env::temp_dir().join(format!("{name}.bmp")), f).unwrap();
+}

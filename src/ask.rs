@@ -6,14 +6,14 @@ use crate::widgets::Look;
 use windows_sys::Win32::Foundation::{HWND, RECT};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Remind, Task, City }
+pub enum Kind { Remind, Task, City, Event, Note, Layout }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit { Ok, Cancel, Field, Chip(usize) }
 pub const TIMES: [(u64, &str); 5] = [(5, "5 min"), (15, "15 min"), (30, "30 min"), (60, "1 hora"), (120, "2 horas")];
 const W: i32 = 440;
 
 pub struct Ask {
-    pub hwnd: HWND, pub kind: Kind, pub text: Vec<char>, caret: usize, all: bool, first: usize, pub hover: Option<Hit>, glow: [f32; 8], pub chip: usize, slide: f32, a: f32,
+    pub hwnd: HWND, pub kind: Kind, /** título próprio, no lugar do padrão */ pub head: String, /** dia do compromisso */ pub day: crate::daily::Day, /** nota que está sendo editada */ pub row: Option<usize>, pub text: Vec<char>, caret: usize, all: bool, first: usize, pub hover: Option<Hit>, glow: [f32; 8], pub chip: usize, slide: f32, a: f32,
     pub closing: bool, pub note: String, pub busy: bool, pub x: i32, pub y: i32, pub held: bool, pub blink: bool, dpi: i32, hits: Vec<([i32; 4], Hit)>, pub moving: bool,
 }
 
@@ -22,7 +22,7 @@ impl Ask {
         let dpi = dpi as i32;
         let text: Vec<char> = text.chars().collect();
         let (x, y) = ((screen.left + screen.right - W * dpi / 96) / 2, screen.top + (screen.bottom - screen.top) * 28 / 100);
-        Ask { hwnd, kind, caret: text.len(), all: !text.is_empty(), text, first: 0, hover: None, glow: [0.0; 8], chip, slide: chip as f32, a: 0.0, closing: false, note: String::new(), busy: false, x, y, held: false, blink: true, dpi, hits: vec![], moving: true }
+        Ask { hwnd, kind, head: String::new(), day: (0, 0, 0), row: None, caret: text.len(), all: !text.is_empty(), text, first: 0, hover: None, glow: [0.0; 8], chip, slide: chip as f32, a: 0.0, closing: false, note: String::new(), busy: false, x, y, held: false, blink: true, dpi, hits: vec![], moving: true }
     }
     pub fn gone(&self) -> bool { self.closing && self.a <= 0.0 }
     pub fn value(&self) -> String { self.text.iter().collect::<String>().trim().to_string() }
@@ -31,7 +31,7 @@ impl Ask {
     fn wipe(&mut self) { if self.all { self.text.clear(); self.caret = 0; self.all = false } }
     pub fn insert(&mut self, s: &str) {
         self.wipe();
-        for c in s.chars().map(|c| if c.is_control() { ' ' } else { c }) { if self.text.len() < 120 { self.text.insert(self.caret, c); self.caret += 1 } }
+        for c in s.chars().map(|c| if c.is_control() { ' ' } else { c }) { if self.text.len() < if self.kind == Kind::Note { 300 } else { 120 } { self.text.insert(self.caret, c); self.caret += 1 } }
         self.note.clear();
         self.touch()
     }
@@ -83,7 +83,9 @@ impl Ask {
         shape(&mut cv, 0, 0, w, h, 24, edge, 1.0);
         shape(&mut cv, e, e, w - 2 * e, h - 2 * e, 23, bg, 1.0);
         let x = d(24);
-        let (title, hint, ok) = match self.kind { Kind::Remind => ("Novo lembrete", "Do que você quer ser lembrado?", "Criar"), Kind::Task => ("Nova tarefa", "O que você precisa fazer?", "Adicionar"), Kind::City => ("Sua cidade", "O nome vai para o Open-Meteo, que informa o clima.", "Buscar") };
+        let (title, hint, ok) = match self.kind { Kind::Remind => ("Novo lembrete", "Do que você quer ser lembrado?", "Criar"), Kind::Task => ("Nova tarefa", "O que você precisa fazer?", "Adicionar"), Kind::City => ("Sua cidade", "O nome vai para o Open-Meteo, que informa o clima.", "Buscar"),
+            Kind::Event => ("Novo compromisso", "Comece pela hora. Sem ela, o aviso toca às 9:00.", "Anotar"), Kind::Note => ("Nota", "Fica guardada só neste PC.", "Salvar"), Kind::Layout => ("Salvar arranjo", "Guarda os programas abertos e o lugar de cada janela.", "Salvar") };
+        let title = if self.head.is_empty() { title } else { &self.head };
         cv.text(title, x, d(20), d(18), 600, k.text, 1.0, 0);
         let warn = !self.note.is_empty();
         cv.text(if warn { &self.note } else { hint }, x, d(47), d(13), 400, if warn { k.accent } else { k.text }, if warn { 1.0 } else { 0.66 }, 0);
@@ -101,7 +103,7 @@ impl Ask {
         let (tx, ty) = (x + d(14), fy + d(10));
         let cx = tx + if self.caret > first { wide(first, self.caret) } else { 0 };
         if self.all { let tw = wide(first, last); cv.rect(tx - d(2), fy + d(10), tw + d(4), fh - d(20), k.accent, 0.38) }
-        if self.text.is_empty() { cv.text(match self.kind { Kind::Remind => "Ex.: tirar o bolo do forno", Kind::Task => "Ex.: comprar café", Kind::City => "Ex.: Campinas" }, tx + d(3), ty, px, 400, k.text, 0.35, 0); }
+        if self.text.is_empty() { cv.text(match self.kind { Kind::Remind => "Ex.: tirar o bolo do forno", Kind::Task => "Ex.: comprar café", Kind::City => "Ex.: Campinas", Kind::Event => "Ex.: 14:30 dentista", Kind::Note => "Escreva aqui", Kind::Layout => "Ex.: Trabalho" }, tx + d(3), ty, px, 400, k.text, 0.35, 0); }
         cv.text(&self.text[first..last].iter().collect::<String>(), tx, ty, px, 400, k.text, 1.0, 0);
         if self.blink && !self.all { cv.rect(cx, fy + d(11), d(2).max(1), fh - d(22), k.accent, 1.0) }
         self.first = first;

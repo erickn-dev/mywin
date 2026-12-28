@@ -6,6 +6,7 @@ use crate::pix::{self, Pix};
 use crate::scene::mix;
 use crate::widgets::{first3, panel, Backdrop, Look, Now, DOW, MON};
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::*;
@@ -28,7 +29,7 @@ pub enum Hit { Start, App(usize), Tray, Quick, Clock, Bell, Desk }
 struct Slot { x: f32, hot: f32, on: f32, dots: f32, born: f32, hop: f32 }
 
 pub struct Bar {
-    slots: HashMap<String, Slot>, glow: [f32; 6], span: f32, pub isle: HWND, pub slide: f32, pub hide: bool, side_slide: f32, pub reveal: bool, pub side_x: i32, pub moving: bool, tip_cv: Option<(Canvas, i32, i32)>, tip_a: f32, tip_on: bool,
+    asked: std::collections::HashSet<String>, slots: HashMap<String, Slot>, glow: [f32; 6], span: f32, pub isle: HWND, pub slide: f32, pub hide: bool, side_slide: f32, pub reveal: bool, pub side_x: i32, pub moving: bool, tip_cv: Option<(Canvas, i32, i32)>, tip_a: f32, tip_on: bool,
     pub hwnd: HWND, pub tip: HWND, pub rc: RECT, pub items: Vec<Item>, pub hits: Vec<(i32, i32, Hit)>, pub hover: Option<Hit>,
     pub active: isize, pub peek: u32, pub flash: Vec<isize>, pub battery: Option<(u8, bool)>, pub vol: Option<(i32, bool)>, pub net: u8, exes: HashMap<isize, (String, bool)>, links: HashMap<String, Option<std::path::PathBuf>>, x: i32,
 }
@@ -82,6 +83,67 @@ pub fn overflow() -> HWND {
     let h = unsafe { FindWindowW(wide("TopLevelWindowForOverflowXamlIsland").as_ptr(), null()) };
     if !h.is_null() && unsafe { IsWindowVisible(h) } != 0 { h } else { null_mut() }
 }
+/// Aciona a setinha dos ícones ocultos da barra nativa sem simular teclado, que deixaria o primeiro ícone contornado.
+/// 0 = parado, 1 = procurando, 2 = acionada, 3 = não achou.
+pub static ARROW: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub fn press_arrow() {
+    use std::sync::atomic::Ordering::SeqCst;
+    ARROW.store(1, SeqCst);
+    std::thread::spawn(|| {
+        for _ in 0..8 {
+            if ARROW.load(SeqCst) != 1 { return }
+            // só aciona se quem pediu ainda estiver esperando
+            if unsafe { arrow(|| ARROW.compare_exchange(1, 2, SeqCst, SeqCst).is_ok()) } { return }
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        let _ = ARROW.compare_exchange(1, 3, SeqCst, SeqCst);
+    });
+}
+/// Acha o botão pela automação de interface do Windows; verdadeiro se chegou a ele.
+unsafe fn arrow(go: impl Fn() -> bool) -> bool {
+    use windows_sys::core::GUID;
+    use windows_sys::Win32::{Foundation::{SysAllocString, SysFreeString}, System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED}};
+    type P = *mut c_void;
+    // método de índice n da tabela do objeto COM
+    unsafe fn at(o: P, n: usize) -> P { *(*(o as *const *const P)).add(n) }
+    unsafe fn free(o: P) { if !o.is_null() { let f: unsafe extern "system" fn(P) -> u32 = std::mem::transmute(at(o, 2)); f(o); } }
+    #[repr(C)]
+    struct Text { vt: u16, pad: [u16; 3], s: *const u16, x: usize }
+
+    let bridge = FindWindowExW(native(), null_mut(), wide("Windows.UI.Composition.DesktopWindowContentBridge").as_ptr(), null());
+    let site = FindWindowExW(bridge, null_mut(), wide("Windows.UI.Input.InputSite.WindowClass").as_ptr(), null());
+    if bridge.is_null() || site.is_null() { return false }
+    let ok = CoInitializeEx(null(), COINIT_MULTITHREADED as u32) >= 0;
+    let (mut ui, mut root, mut cond, mut btn, mut pat): (P, P, P, P, P) = (null_mut(), null_mut(), null_mut(), null_mut(), null_mut());
+    let class = GUID::from_u128(0xff48dba4_60ef_4201_aa87_54103eef594e);
+    let iid = GUID::from_u128(0x30cbe57d_d9d0_452a_ab13_7ac5ac4825ee);
+    let mut done = false;
+    if CoCreateInstance(&class, null_mut(), CLSCTX_INPROC_SERVER, &iid, &mut ui) >= 0 && !ui.is_null() {
+        let id = SysAllocString(wide("SystemTrayIcon").as_ptr());
+        let v = Text { vt: 8, pad: [0; 3], s: id, x: 0 };
+        let from: unsafe extern "system" fn(P, HWND, *mut P) -> i32 = std::mem::transmute(at(ui, 6));
+        let prop: unsafe extern "system" fn(P, i32, *const Text, *mut P) -> i32 = std::mem::transmute(at(ui, 23));
+        from(ui, site, &mut root);
+        prop(ui, 30011, &v, &mut cond);
+        if !root.is_null() && !cond.is_null() {
+            // a setinha é o primeiro botão do sistema, à esquerda de rede, som e relógio
+            let find: unsafe extern "system" fn(P, i32, P, *mut P) -> i32 = std::mem::transmute(at(root, 5));
+            find(root, 4, cond, &mut btn);
+        }
+        if !btn.is_null() {
+            let get: unsafe extern "system" fn(P, i32, *mut P) -> i32 = std::mem::transmute(at(btn, 16));
+            get(btn, 10000, &mut pat);
+        }
+        if !pat.is_null() {
+            done = true;
+            if go() { let press: unsafe extern "system" fn(P) -> i32 = std::mem::transmute(at(pat, 3)); press(pat); }
+        }
+        SysFreeString(id);
+    }
+    for o in [pat, btn, cond, root, ui] { free(o) }
+    if ok { CoUninitialize() }
+    done
+}
 /// Processo vigia: se o app cair, devolve a barra do Windows.
 pub fn guard(pid: u32) {
     unsafe {
@@ -107,6 +169,15 @@ pub fn exe_of(pid: u32) -> String {
 fn pwa_of(h: HWND, exe: &str) -> Option<String> {
     let e = exe.to_lowercase();
     if !["chrome.exe", "msedge.exe", "brave.exe", "vivaldi.exe"].iter().any(|b| e.ends_with(b)) { return None }
+    crx(&app_id(h)?)
+}
+/// Programas que só hospedam outros (jogos em Java, scripts...): cada processo é um app diferente e o ícone certo é o da janela.
+fn host(exe: &str) -> bool {
+    let e = exe.rsplit('\\').next().unwrap_or("").to_ascii_lowercase();
+    ["java.exe", "javaw.exe", "python.exe", "pythonw.exe", "py.exe", "pyw.exe", "mmc.exe", "electron.exe", "nw.exe", "love.exe", "node.exe", "dotnet.exe", "wscript.exe", "mshta.exe", "rundll32.exe", "msrdc.exe", "autohotkey.exe", "autohotkey64.exe", "autohotkey32.exe", "autohotkeyu64.exe"].contains(&e.as_str())
+}
+/// Identidade que o app declarou para a janela.
+fn app_id(h: HWND) -> Option<String> {
     type P = *mut std::ffi::c_void;
     #[repr(C)] struct Key { id: windows_sys::core::GUID, pid: u32 }
     const STORE: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x886D8EEB_8CF2_4446_8D02_CDBA1DBDCF99);
@@ -122,7 +193,7 @@ fn pwa_of(h: HWND, exe: &str) -> Option<String> {
         if get(s, &key, &mut v) >= 0 && v[0] as u16 == 31 && v[1] != 0 {
             let p = v[1] as *const u16;
             let n = (0..512).take_while(|&i| *p.add(i) != 0).count();
-            r = crx(&String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
+            r = Some(String::from_utf16_lossy(std::slice::from_raw_parts(p, n)));
             windows_sys::Win32::System::Com::CoTaskMemFree(p as _);
         }
         free(s);
@@ -172,10 +243,12 @@ fn window_exe(h: HWND) -> (String, bool) {
         GetWindowThreadProcessId(h, &mut pid);
         let e = exe_of(pid);
         if let Some(p) = pwa_of(h, &e) { return (p, false) }
+        // sem acesso ao programa, ou um que hospeda outros: vale o processo, "win:123|C:\\...\\javaw.exe"
+        if e.is_empty() || host(&e) { return (format!("win:{pid}|{e}"), true) }
         if !e.to_lowercase().ends_with("applicationframehost.exe") { return (e, false) }
         // apps da loja vivem dentro de uma moldura de outro processo
         let c = FindWindowExW(h, null_mut(), wide("Windows.UI.Core.CoreWindow").as_ptr(), null());
-        if c.is_null() { return (e, true) }
+        if c.is_null() { return (app_id(h).map_or_else(|| format!("win:h{}|", h as isize), |a| format!("app:{a}")), true) }
         GetWindowThreadProcessId(c, &mut pid);
         (exe_of(pid), true)
     }
@@ -267,41 +340,60 @@ fn normalize(v: &[u32]) -> Icon {
     Some(Art { pix, px, full, white: lum / sum > 0.86 && sat / sum < 0.10 })
 }
 
-pub fn load_icon(exe: &str, path: &str) -> Icon {
-    let mut a = load_art(exe, path)?;
+pub fn load_icon(exe: &str, path: &str, win: isize) -> Icon {
+    let mut a = load_art(exe, path, win)?;
     if let Some(p) = pix::known(exe) { a.pix = p }
     Some(a)
 }
 
-/// App da Microsoft Store: "...\\WindowsApps\\Nome_versao_x64__editor\\app.exe" vira "Nome_editor!Id", com o Id lido do manifesto do pacote.
+/// Identidade "Familia!Id" de um app da Store ou do Xbox, lida do AppxManifest.xml que fica junto dele, seja qual for a pasta (WindowsApps, XboxGames...).
 fn store_id(exe: &str) -> Option<String> {
-    let low = exe.to_ascii_lowercase();
-    let at = low.find("\\windowsapps\\")? + 13;
-    let dir = &exe[..at + exe[at..].find('\\')?];
-    let full = &dir[at..];
-    let family = format!("{}_{}", full.split('_').next()?, full.rsplit('_').next()?);
-    let xml = std::fs::read_to_string(format!("{dir}\\AppxManifest.xml")).ok()?;
-    let inside = low[dir.len() + 1..].replace('/', "\\");
-    let attr = |t: &str, k: &str| { let i = t.find(&format!(" {k}=\""))? + k.len() + 3; Some(t[i..i + t[i..].find('"')?].to_string()) };
-    let apps: Vec<&str> = xml.match_indices("<Application ").filter_map(|(i, _)| Some(&xml[i..i + xml[i..].find('>')?])).collect();
+    let exe = std::path::Path::new(exe);
+    let (dir, xml) = exe.ancestors().skip(1).take(5).find_map(|d| Some((d, std::fs::read_to_string(d.join("AppxManifest.xml")).ok()?)))?;
+    let tags = |n: &str| -> Vec<&str> { xml.match_indices(n).filter_map(|(i, _)| Some(&xml[i..i + xml[i..].find('>')?])).collect() };
+    let attr = |t: &str, k: &str| {
+        let i = t.find(&format!(" {k}="))? + k.len() + 2;
+        let q = t[i..].chars().next()?;
+        let v = &t[i + 1..];
+        Some(v[..v.find(q)?].replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"))
+    };
+    let own = *tags("<Identity ").first()?;
+    let family = family(&attr(own, "Name")?, &attr(own, "Publisher")?)?;
+    let inside = exe.strip_prefix(dir).ok()?.to_string_lossy().into_owned();
+    let apps = tags("<Application ");
     let mine = apps.iter().find(|t| attr(t, "Executable").is_some_and(|e| e.replace('/', "\\").eq_ignore_ascii_case(&inside))).or(apps.first())?;
     Some(format!("{family}!{}", attr(mine, "Id")?))
 }
+/// Nome de família do pacote, a partir do nome e do editor.
+fn family(name: &str, publisher: &str) -> Option<String> {
+    #[repr(C)] struct Id { reserved: u32, arch: u32, version: u64, name: *const u16, publisher: *const u16, resource: *const u16, publisher_id: *const u16 }
+    #[link(name = "kernel32")] extern "system" { fn PackageFamilyNameFromId(id: *const Id, n: *mut u32, out: *mut u16) -> u32; }
+    let (a, b) = (wide(name), wide(publisher));
+    let id = Id { reserved: 0, arch: 0, version: 0, name: a.as_ptr(), publisher: b.as_ptr(), resource: null(), publisher_id: null() };
+    let (mut o, mut n) = ([0u16; 128], 128u32);
+    (unsafe { PackageFamilyNameFromId(&id, &mut n, o.as_mut_ptr()) } == 0 && n > 1).then(|| String::from_utf16_lossy(&o[..n as usize - 1]))
+}
 /// O ícone que o menu Iniciar mostra para um app da Store; o .exe deles muitas vezes não tem nenhum.
-fn store_art(exe: &str) -> Icon {
+fn store_art(exe: &str) -> Result<Art, i32> {
+    let id = match exe.strip_prefix("app:") { Some(a) => a.to_string(), None => store_id(exe).ok_or(1)? };
+    shell_art(&format!("shell:AppsFolder\\{id}"))
+}
+/// Ícone grande que o Explorer mostraria para um arquivo, pasta, atalho ou app.
+fn shell_art(name: &str) -> Result<Art, i32> {
     type P = *mut core::ffi::c_void;
     const FACTORY: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0xBCC18B79_BA16_442F_80C4_8A59C30C463B);
-    let name = wide(&format!("shell:AppsFolder\\{}", store_id(exe)?));
+    let name = wide(name);
     unsafe {
         let mut f: P = null_mut();
-        if SHCreateItemFromParsingName(name.as_ptr(), null_mut(), &FACTORY, &mut f) < 0 || f.is_null() { return None }
+        let e = SHCreateItemFromParsingName(name.as_ptr(), null_mut(), &FACTORY, &mut f);
+        if e < 0 || f.is_null() { return Err(e) }
         let vt = *(f as *const *const P);
         let image: unsafe extern "system" fn(P, SIZE, i32, *mut HBITMAP) -> i32 = std::mem::transmute(*vt.add(3));
         let release: unsafe extern "system" fn(P) -> u32 = std::mem::transmute(*vt.add(2));
         let mut bmp: HBITMAP = null_mut();
-        let ok = image(f, SIZE { cx: BIG, cy: BIG }, 4, &mut bmp); // 4: só o ícone, sem miniatura
+        let ok = image(f, SIZE { cx: BIG, cy: BIG }, 0x104, &mut bmp); // só o ícone, sem miniatura; ampliado em vez de emoldurado
         release(f);
-        if ok < 0 || bmp.is_null() { return None }
+        if ok < 0 || bmp.is_null() { return Err(ok) }
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER { biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32, biWidth: BIG, biHeight: -BIG, biPlanes: 1, biBitCount: 32, ..std::mem::zeroed() };
         let mut v = vec![0u32; (BIG * BIG) as usize];
@@ -309,33 +401,119 @@ fn store_art(exe: &str) -> Icon {
         let n = GetDIBits(dc, bmp, 0, BIG as u32, v.as_mut_ptr() as _, &mut bi, DIB_RGB_COLORS);
         DeleteDC(dc);
         DeleteObject(bmp as _);
-        if n == 0 { return None }
+        if n == 0 { return Err(2) }
         if v.iter().all(|p| p >> 24 == 0) { for p in &mut v { if *p != 0 { *p |= 0xFF00_0000 } } }
-        normalize(&v)
+        // ícone pequeno vem no meio de uma moldura: fica só ele, para depois ser ampliado
+        let edge = |i: usize| { let (x, y) = (i as i32 % BIG, i as i32 / BIG); x.min(y).min(BIG - 1 - x).min(BIG - 1 - y) };
+        if (0..v.len()).all(|i| !(4..20).contains(&edge(i)) || v[i] >> 24 < 8) {
+            let mut c = v.clone();
+            for (i, p) in c.iter_mut().enumerate() { if edge(i) < 4 { *p = 0 } }
+            if c.iter().any(|p| p >> 24 > 40) { v = c }
+        }
+        normalize(&v).ok_or(3)
     }
 }
+/// Ícone que a própria janela usa. Um jogo carregando demora a responder: com `strict`, isso é "ainda não sei", porque o da classe costuma ser o do Java.
+fn window_art(h: HWND, strict: bool) -> Icon {
+    unsafe {
+        if h.is_null() || IsWindow(h) == 0 { return None }
+        let blank = LoadIconW(null_mut(), IDI_APPLICATION) as usize;
+        let good = |i: &usize| *i != 0 && *i != blank;
+        let mut ic = None;
+        for k in [1, 2, 0] {
+            let mut r = 0usize;
+            if SendMessageTimeoutW(h, WM_GETICON, k, 0, SMTO_NORMAL, 3000, &mut r) == 0 { if strict { return None } else { break } }
+            if good(&r) { ic = Some(r); break }
+        }
+        let ic = ic.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().map(|k| GetClassLongPtrW(h, k)).find(good))?;
+        icon_art(ic as HICON)
+    }
+}
+/// Atalho do menu Iniciar que abre este programa: às vezes só ele tem o ícone.
+fn start_link(exe: &str) -> Option<std::path::PathBuf> {
+    fn walk(d: &std::path::Path, exe: &str, depth: u8) -> Option<std::path::PathBuf> {
+        for e in std::fs::read_dir(d).ok()?.flatten() {
+            let p = e.path();
+            if p.is_dir() { if depth > 0 { if let Some(r) = walk(&p, exe, depth - 1) { return Some(r) } } }
+            else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) && lnk_target(&p).is_some_and(|t| t.eq_ignore_ascii_case(exe)) { return Some(p) }
+        }
+        None
+    }
+    ["APPDATA", "ProgramData"].iter().find_map(|v| walk(&std::path::PathBuf::from(std::env::var_os(v)?).join("Microsoft\\Windows\\Start Menu\\Programs"), exe, 3))
+}
+pub fn shell_picture(name: &str) -> Option<Vec<u32>> { shell_art(name).ok().map(|a| a.px) }
+/// Nome que o Explorer mostra para um item; nada se ele não existir mais.
+pub fn shell_name(name: &str) -> Option<String> {
+    type P = *mut c_void;
+    const ITEM: windows_sys::core::GUID = windows_sys::core::GUID::from_u128(0x43826D1E_E718_42EE_BC55_A1E261C37BFE);
+    unsafe {
+        let mut f: P = null_mut();
+        if SHCreateItemFromParsingName(wide(name).as_ptr(), null_mut(), &ITEM, &mut f) < 0 || f.is_null() { return None }
+        let vt = *(f as *const *const P);
+        let get: unsafe extern "system" fn(P, i32, *mut *mut u16) -> i32 = std::mem::transmute(*vt.add(5));
+        let release: unsafe extern "system" fn(P) -> u32 = std::mem::transmute(*vt.add(2));
+        let mut s: *mut u16 = null_mut();
+        let ok = get(f, 0, &mut s) >= 0 && !s.is_null();
+        let r = ok.then(|| String::from_utf16_lossy(std::slice::from_raw_parts(s, (0..).take_while(|&i| *s.add(i) != 0).count())));
+        windows_sys::Win32::System::Com::CoTaskMemFree(s as _);
+        release(f);
+        r.filter(|s| !s.is_empty())
+    }
+}
+/// Procura o ícone em todos os lugares possíveis, do melhor para o pior.
+fn find_art(exe: &str, path: &str, win: isize) -> Icon {
+    if exe.starts_with("win:") { return window_art(win as HWND, true) }
+    let real = |p: &str| p.to_ascii_lowercase().ends_with(".exe"); // o Explorer daria só o desenho genérico
+    store_art(exe).ok()
+        .or_else(|| window_art(win as HWND, false))
+        .or_else(|| if path.is_empty() || real(path) { None } else { shell_art(path).ok() })
+        .or_else(|| if real(exe) { shell_art(&start_link(exe)?.to_string_lossy()).ok() } else { None })
+}
+/// Ícones que chegaram e ainda não foram para a tela.
+pub static LATE: std::sync::Mutex<Vec<(String, Art)>> = std::sync::Mutex::new(vec![]);
+/// Busca o ícone fora do desenho da barra, porque pode demorar. A janela principal recebe `WM_ICON`.
+fn find_later(exe: &str, path: &str, win: isize) {
+    let (exe, path) = (exe.to_string(), path.to_string());
+    std::thread::spawn(move || unsafe {
+        windows_sys::Win32::System::Ole::OleInitialize(null());
+        // alguns jogos só definem o ícone da janela depois de abrir
+        // (ou trocam o padrão pelo definitivo), então os hospedados são conferidos até o fim
+        let hosted = exe.starts_with("win:");
+        let mut last = vec![];
+        for wait in [0, 1, 1, 2, 2, 3, 3, 5, 5, 10, 10, 20, 30, 60, 120] {
+            std::thread::sleep(std::time::Duration::from_secs(wait));
+            let Some(mut a) = find_art(&exe, &path, win) else { continue };
+            if a.px == last { continue }
+            last.clone_from(&a.px);
+            if !hosted { if let Some(p) = pix::known(&exe) { a.pix = p } }
+            LATE.lock().unwrap().push((if exe.is_empty() { path.clone() } else { exe.clone() }, a));
+            PostMessageW(FindWindowW(wide("MyWinMain").as_ptr(), null()), crate::WM_ICON, 0, 0);
+            if !hosted { break }
+        }
+        windows_sys::Win32::System::Ole::OleUninitialize();
+    });
+}
 
-fn load_art(exe: &str, path: &str) -> Icon {
+fn load_art(exe: &str, path: &str, win: isize) -> Icon {
     if std::env::current_exe().is_ok_and(|e| e.to_string_lossy().eq_ignore_ascii_case(exe)) {
         let s = crate::logo();
         return normalize(&(0..BIG * BIG).map(|i| s[((i / BIG) / 4 * 32 + (i % BIG) / 4) as usize]).collect::<Vec<_>>());
     }
+    let hosted = exe.starts_with("win:");
+    let ico = if exe.starts_with("pwa:") { lnk_ico(std::path::Path::new(path)).unwrap_or_default() } else if hosted { exe.split_once('|').map_or("", |e| e.1).to_string() } else { exe.to_string() };
+    let mut ic: HICON = null_mut();
+    if !ico.is_empty() {
+        let mut b = [0u16; 260];
+        for (a, c) in b[..259].iter_mut().zip(ico.encode_utf16()) { *a = c }
+        unsafe { PrivateExtractIconsW(b.as_ptr(), 0, BIG, BIG, &mut ic, null_mut(), 1, 0) };
+    }
+    let art = if ic.is_null() { None } else { let a = icon_art(ic); unsafe { DestroyIcon(ic) }; a };
+    // o ícone do Java ou do Python serve só até chegar o da janela
+    if art.is_none() || hosted { find_later(exe, path, win) }
+    art
+}
+fn icon_art(ic: HICON) -> Icon {
     unsafe {
-        let mut ic: HICON = null_mut();
-        let ico = if exe.starts_with("pwa:") { lnk_ico(std::path::Path::new(path)).unwrap_or_default() } else { exe.to_string() };
-        let exe = ico.as_str();
-        if !exe.is_empty() {
-            let mut b = [0u16; 260];
-            for (a, c) in b[..259].iter_mut().zip(exe.encode_utf16()) { *a = c }
-            PrivateExtractIconsW(b.as_ptr(), 0, BIG, BIG, &mut ic, null_mut(), 1, 0);
-        }
-        if ic.is_null() { if let Some(a) = store_art(exe) { return Some(a) } }
-        if ic.is_null() && !path.is_empty() {
-            let mut fi: SHFILEINFOW = std::mem::zeroed();
-            SHGetFileInfoW(wide(path).as_ptr(), 0, &mut fi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
-            ic = fi.hIcon;
-        }
-        if ic.is_null() { return None }
         let dc = CreateCompatibleDC(null_mut());
         let (bmp, bits) = dib(dc, BIG, BIG);
         let mut r = None;
@@ -350,7 +528,6 @@ fn load_art(exe: &str, path: &str) -> Icon {
             DeleteObject(bmp as _);
         }
         DeleteDC(dc);
-        DestroyIcon(ic);
         r
     }
 }
@@ -412,6 +589,20 @@ pub fn shell_front() -> u8 {
     k
 }
 
+/// O menu Iniciar (ou a pesquisa) está aberto na frente?
+pub fn start_open() -> bool {
+    let h = unsafe { GetForegroundWindow() };
+    if h.is_null() || shell_front() != 2 || h == native() { return false }
+    let exe = exe_of(pid_of(h)).to_lowercase();
+    ["startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe"].iter().any(|e| exe.ends_with(e))
+}
+/// Fecha o Iniciar, se estiver aberto. Com ele na frente o Windows não deixa nenhum outro app assumir o foco.
+pub fn close_start() -> bool {
+    let on = start_open();
+    if on { keys(&[VK_LWIN]) }
+    on
+}
+
 /// Esconde a barra do Windows sem mudar quem está em foco.
 pub fn hide_native() {
     unsafe {
@@ -464,7 +655,6 @@ pub fn claim() {
 fn stuck_top(w: HWND) -> bool {
     unsafe {
         if GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 || IsWindowVisible(w) == 0 || IsIconic(w) != 0 || pid_of(w) == GetCurrentProcessId() { return false }
-        if GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_SYSMENU == 0 && IsZoomed(w) == 0 { return false } // menus, avisos e capturas do sistema
         let mut cloak = 0u32;
         DwmGetWindowAttribute(w, 14, &mut cloak as *mut _ as _, 4);
         let mut mi: MONITORINFO = std::mem::zeroed();
@@ -472,6 +662,13 @@ fn stuck_top(w: HWND) -> bool {
         GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY), &mut mi);
         let (mut r, m) = (std::mem::zeroed::<RECT>(), mi.rcMonitor);
         GetWindowRect(w, &mut r);
+        // sem moldura só conta se for um jogo ou vídeo em tela cheia; o resto são menus, avisos e capturas do sistema
+        if GetWindowLongPtrW(w, GWL_STYLE) as u32 & WS_SYSMENU == 0 && IsZoomed(w) == 0 {
+            let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+            if !covers || GetWindowLongPtrW(w, GWL_EXSTYLE) as u32 & (WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 { return false }
+            let exe = exe_of(pid_of(w)).to_lowercase();
+            if ["explorer.exe", "snippingtool.exe", "screenclippinghost.exe", "textinputhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "lockapp.exe"].iter().any(|e| exe.ends_with(e)) { return false }
+        }
         let area = |r: RECT| (r.right - r.left) as i64 * (r.bottom - r.top) as i64;
         cloak == 0 && (IsZoomed(w) != 0 || area(r) * 10 >= area(m) * 6)
     }
@@ -484,8 +681,9 @@ pub fn uncover(h: HWND) {
         let mut over = vec![];
         while !w.is_null() && w != h { if stuck_top(w) { over.push(w) } w = GetWindow(w, GW_HWNDNEXT); }
         if over.is_empty() { return }
-        for w in over { trace("tirou o sempre-no-topo de", w); SetWindowPos(w, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }
+        // vai para trás de `h`: isso já tira a marca. Só tirá-la (HWND_NOTOPMOST) deixaria a janela na frente das comuns
         SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+        for w in over { trace("tirou o sempre-no-topo de", w); SetWindowPos(w, h, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS); }
     }
 }
 /// Anota quando a janela da frente ganha a marca, para descobrir de onde ela vem.
@@ -501,10 +699,20 @@ pub fn activate(h: HWND) {
     raise(h);
     uncover(h);
 }
+/// Fecha como o X da janela. Programa de administrador recusa o WM_CLOSE, mas aceita o comando do próprio botão.
+pub fn close(h: HWND) { unsafe { if PostMessageW(h, WM_CLOSE, 0, 0) == 0 { PostMessageW(h, WM_SYSCOMMAND, SC_CLOSE as usize, 0); } } }
+/// Minimiza; se a janela for de administrador e recusar tudo, passa a vez para a que está logo atrás dela.
+pub fn minimize(h: HWND) {
+    unsafe {
+        if ShowWindowAsync(h, SW_MINIMIZE) != 0 || PostMessageW(h, WM_SYSCOMMAND, SC_MINIMIZE as usize, 0) != 0 { return }
+        if let Some(w) = task_windows().into_iter().rev().find(|&w| w != h && IsIconic(w) == 0) { raise(w) }
+    }
+}
 fn raise(h: HWND) {
     unsafe {
         let min = IsIconic(h) != 0;
-        if min { ShowWindowAsync(h, SW_RESTORE); }
+        // janela de administrador (como o Gerenciador de Tarefas) recusa o pedido comum; a troca do Alt+Tab ela aceita
+        if min && ShowWindowAsync(h, SW_RESTORE) == 0 { claim(); SwitchToThisWindow(h, 1); return }
         if !min && SetForegroundWindow(h) != 0 && GetForegroundWindow() == h { return }
         // um evento de mouse vazio nos torna o último processo com entrada, condição para mudar o foco
         claim();
@@ -594,7 +802,7 @@ impl Preview {
 
 impl Bar {
     pub fn new(hwnd: HWND, isle: HWND, tip: HWND, rc: RECT) -> Self {
-        Bar { slots: HashMap::new(), glow: [0.0; 6], span: -1.0, isle, slide: 1.0, hide: false, side_slide: 1.0, reveal: false, side_x: rc.right, moving: true, tip_cv: None, tip_a: 0.0, tip_on: false, hwnd, tip, rc, items: vec![], hits: vec![], hover: None, active: 0, peek: 0, flash: vec![], battery: None, vol: None, net: 0, exes: HashMap::new(), links: HashMap::new(), x: rc.left }
+        Bar { asked: Default::default(), slots: HashMap::new(), glow: [0.0; 6], span: -1.0, isle, slide: 1.0, hide: false, side_slide: 1.0, reveal: false, side_x: rc.right, moving: true, tip_cv: None, tip_a: 0.0, tip_on: false, hwnd, tip, rc, items: vec![], hits: vec![], hover: None, active: 0, peek: 0, flash: vec![], battery: None, vol: None, net: 0, exes: HashMap::new(), links: HashMap::new(), x: rc.left }
     }
 
     /// Hora e status ficam numa janela própria (separada ou escondida no canto)?
@@ -616,7 +824,10 @@ impl Bar {
         for &h in &wins {
             let (exe, uwp) = &self.exes[&(h as isize)];
             if exe.is_empty() { continue }
-            if let Some(i) = items.iter_mut().find(|i| i.exe.eq_ignore_ascii_case(exe)) { i.wins.push(h as isize); continue }
+            // atalho fixado de um programa em Java/Python: a janela entra nele, se só houver um
+            let real = exe.strip_prefix("win:").and_then(|e| e.split_once('|')).map(|e| e.1).filter(|e| !e.is_empty());
+            let real = real.filter(|e| items.iter().filter(|i| i.pin.is_some() && i.exe.eq_ignore_ascii_case(e)).count() == 1).unwrap_or(exe);
+            if let Some(i) = items.iter_mut().find(|i| i.exe.eq_ignore_ascii_case(real)) { i.wins.push(h as isize); continue }
             let stem = std::path::Path::new(exe).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
             let (path, stem) = if exe.starts_with("pwa:") {
                 match self.links.entry(exe.clone()).or_insert_with(|| pwa_link(exe)) {
@@ -654,6 +865,8 @@ impl Bar {
         self.hits.iter().find(|h| sx >= h.0 && sx < h.1).map(|h| h.2) }
     pub fn center(&self, h: Hit) -> i32 { self.hits.iter().find(|q| q.2 == h).map_or(0, |q| (q.0 + q.1) / 2) }
 
+    /// O ícone de verdade chegou depois: entra subindo, como um app novo.
+    pub fn greet(&mut self, key: &str) { if let Some(s) = self.slots.get_mut(key) { s.born = 0.0; self.moving = true } }
     /// O ícone dá um pulinho ao abrir o app.
     pub fn hop(&mut self, i: usize) { if let Some(s) = self.items.get(i).and_then(|i| self.slots.get_mut(i.key())) { s.hop = 1.0 } }
 
@@ -736,6 +949,8 @@ impl Bar {
         x += start_w;
         let x0 = x;
         self.slots.retain(|k, _| self.items.iter().any(|i| i.key() == k));
+        self.asked.retain(|k| self.items.iter().any(|i| i.key() == k && !i.wins.is_empty()));
+        icons.retain(|k, _| !k.starts_with("win:") || self.items.iter().any(|i| i.key() == k));
         let first = self.slots.is_empty();
         for (i, it) in self.items.iter().enumerate() {
             let on = it.wins.contains(&self.active);
@@ -748,7 +963,11 @@ impl Bar {
             let hop = if s.hop > 0.0 { ((1.0 - s.hop) * 9.4).sin().abs() * s.hop } else { 0.0 };
             let up = (s.hot * lift + hop * lift * 1.8 - (1.0 - s.born) * (h - (h - isz) / 2) as f32).round() as i32;
             if cfg.bar_icons != 4 { hl(&mut cv, x, cell, (0.18 * s.on).max(0.11 * s.hot)) }
-            let ic = icons.entry(it.key().clone()).or_insert_with(|| load_icon(&it.exe, if it.uwp { "" } else { &it.path }));
+            let (path, win) = (if it.uwp { "" } else { &it.path }, it.wins.first().copied().unwrap_or(0));
+            let known = icons.contains_key(it.key());
+            let ic = icons.entry(it.key().clone()).or_insert_with(|| load_icon(&it.exe, path, win));
+            // sem ícone enquanto estava fechado: agora há uma janela a quem perguntar
+            if win != 0 && !self.asked.contains(it.key()) { self.asked.insert(it.key().clone()); if known && ic.is_none() { find_later(&it.exe, path, win) } }
             tile(&mut cv, ic, &it.name, x + (cell - isz) / 2, (h - isz) / 2 - d(if small { 1 } else { 0 }) - up, isz, cfg.bar_icons, k, s.hot.max(s.on * 0.8));
             if s.dots > 0.0 {
                 let flash = it.wins.iter().any(|h| self.flash.contains(h));
@@ -973,12 +1192,49 @@ pub fn fullscreen(me: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     /// LOJA=caminho.exe grava o ícone encontrado em %TEMP%\mywin-icone.raw (64x64, BGRA).
+    /// ICONES=lista.txt (um .exe ou .lnk por linha) mostra quais ficariam sem ícone.
+    #[test]
+    fn todos_os_icones() {
+        let Ok(list) = std::env::var("ICONES") else { return };
+        unsafe { windows_sys::Win32::System::Ole::OleInitialize(std::ptr::null()) };
+        let (mut n, mut bad, mut arts, mut seen) = (0, vec![], vec![], std::collections::HashSet::new());
+        for l in std::fs::read_to_string(list).unwrap().lines().map(str::trim).filter(|l| !l.is_empty()) {
+            let p = super::make_pin(std::path::Path::new(l));
+            n += 1;
+            if !seen.insert(if p.exe.is_empty() { p.path.to_lowercase() } else { p.exe.to_lowercase() }) { continue }
+            match super::load_art(&p.exe, &p.path, 0).or_else(|| super::find_art(&p.exe, &p.path, 0)) {
+                Some(mut a) => { if let Some(x) = crate::pix::known(&p.exe) { a.pix = x } println!("{} {}", arts.len(), p.name); arts.push((p.name, a)) }
+                None => bad.push(format!("{l} -> {}", p.exe)),
+            }
+        }
+        println!("{n} testados, {} sem icone\n{}", bad.len(), bad.join("\n"));
+        // folha com o original e a versão em pixel art de cada um, em %TEMP%\mywin-icones.bmp
+        let (cols, cw, ch) = (10, 132, 72);
+        let rows = (arts.len() as i32 + cols - 1) / cols;
+        let mut cv = super::Canvas::new(cols * cw, rows * ch);
+        cv.rect(0, 0, cols * cw, rows * ch, 0x3A3A48, 1.0);
+        let k = super::Config::default().look();
+        for (i, (name, a)) in arts.into_iter().enumerate() {
+            let (x, y, ic) = (i as i32 % cols * cw, i as i32 / cols * ch, Some(a));
+            super::tile(&mut cv, &ic, &name, x + 4, y + 4, 56, 3, &k, 0.0);
+            super::tile(&mut cv, &ic, &name, x + 66, y + 4, 60, 4, &k, 0.0);
+        }
+        let (w, h) = (cols * cw, rows * ch);
+        let mut f = b"BM".to_vec();
+        for v in [54 + w * h * 4, 0, 54, 40, w, -h, 1 | 32 << 16, 0, 0, 0, 0, 0, 0] { f.extend(v.to_le_bytes()) }
+        f.extend(cv.px.iter().flat_map(|p| (p | 0xFF00_0000).to_le_bytes()));
+        std::fs::write(std::env::temp_dir().join("mywin-icones.bmp"), f).unwrap();
+    }
+    #[test]
+    fn familia_do_pacote() {
+        assert_eq!(super::family("Microsoft.4297127D64EC6", "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US").as_deref(), Some("Microsoft.4297127D64EC6_8wekyb3d8bbwe"));
+    }
     #[test]
     fn icone_da_loja() {
         let Ok(exe) = std::env::var("LOJA") else { return };
         unsafe { windows_sys::Win32::System::Ole::OleInitialize(std::ptr::null()) };
         println!("{:?}", super::store_id(&exe));
-        let a = super::load_icon(&exe, &exe).expect("sem icone");
+        let a = super::store_art(&exe).unwrap_or_else(|e| panic!("sem icone: {e:08x}"));
         std::fs::write(std::env::temp_dir().join("mywin-icone.raw"), a.px.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     }
 }

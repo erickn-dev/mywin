@@ -25,6 +25,11 @@ pub fn known(exe: &str) -> Option<Pix> {
             "................", "................", "................", "..aa............", "..aaa...........", "...aaa..........",
             "....aaa.........", ".....aaa........", "....aaa.........", "...aaa..........", "..aaa...........", "..aa...bbbbbbb..",
             ".......bbbbbbb..", "................", "................", "................"]),
+        // "EPIC GAMES" não cabe em 16 células: o escudo leva só a inicial
+        "epicgameslauncher" | "epicwebhelper" => art(0x2C2C34, [0xF6F6F9, 0x23232A, 0, 0], [
+            "..aaaaaaaaaaaa..", "..aaaaaaaaaaaa..", "..aaabbbbbbaaa..", "..aaabbbbbbaaa..", "..aaabbaaaaaaa..", "..aaabbaaaaaaa..",
+            "..aaabbbbbaaaa..", "..aaabbbbbaaaa..", "..aaabbaaaaaaa..", "..aaabbaaaaaaa..", "..aaabbbbbbaaa..", "..aaabbbbbbaaa..",
+            "..aaaaaaaaaaaa..", "..aaaaaaaaaaaa..", "....aaaaaaaa....", "......aaaa......"]),
         "code" | "cursor" | "windsurf" | "vscodium" => art(0x34436E, [0x6FE3E8, 0xF3F6FF, 0, 0], [
             "................", "................", "................", ".........bb.....", "....aa...bb.aa..", "...aa...bb...aa.",
             "..aa....bb....aa", ".aa.....bb.....a", ".aa....bb.....aa", "..aa...bb....aa.", "...aa..bb...aa..", "....aa.b...aa...",
@@ -92,17 +97,22 @@ pub fn from_icon(px: &[u32]) -> Pix {
     let rgb = |c: [f32; 3]| (c[0] as u32) << 16 | (c[1] as u32) << 8 | c[2] as u32;
     let top = (0..cen.len()).max_by_key(|&i| count[i]).unwrap();
     let step = ICON / 16;
-    let mut idx = vec![usize::MAX; 256];
-    for j in 0..16 { for i in 0..16 {
-        let mut votes = vec![0; cen.len()];
-        let mut n = 0;
-        for b in 0..step { for a in 0..step {
-            if let Some(p) = pts[((j * step + b) * ICON + i * step + a) as usize] { votes[pick(&cen, p)] += 1; n += 1 }
-        } }
-        if n * 2 >= step * step { idx[(j * 16 + i) as usize] = (0..votes.len()).max_by_key(|&v| votes[v]).unwrap() }
-    } }
     // tons parecidos com o principal contam como o mesmo fundo (degradês)
     let same = |i: usize| i != usize::MAX && dist(cen[i], cen[top]) < 3600.0;
+    // `detail`: peso do que não é fundo, para traço fino não perder a votação
+    let vote = |detail: i32| {
+        let mut idx = vec![usize::MAX; 256];
+        for j in 0..16 { for i in 0..16 {
+            let mut votes = vec![0; cen.len()];
+            let mut n = 0;
+            for b in 0..step { for a in 0..step {
+                if let Some(p) = pts[((j * step + b) * ICON + i * step + a) as usize] { let c = pick(&cen, p); votes[c] += if same(c) { 10 } else { detail }; n += 1 }
+            } }
+            if n * 2 >= step * step { idx[(j * 16 + i) as usize] = (0..votes.len()).max_by_key(|&v| votes[v]).unwrap() }
+        } }
+        idx
+    };
+    let mut idx = vote(10);
     let at = |x: i32, y: i32| if (0..16).contains(&x) && (0..16).contains(&y) { idx[(y * 16 + x) as usize] } else { usize::MAX };
     let (mut edge, mut edge_same, mut filled, mut other) = (0, 0, 0, 0);
     for y in 0..16 { for x in 0..16 {
@@ -113,7 +123,9 @@ pub fn from_icon(px: &[u32]) -> Pix {
         if [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(a, b)| at(x + a, y + b) == usize::MAX) { edge += 1; if same(c) { edge_same += 1 } }
     } }
     // logo que já tem fundo próprio: o ladrilho assume essa cor e sobra só o desenho
-    let badge = filled >= 150 && edge_same * 10 >= edge * 8 && other * 100 >= filled * 5;
+    // (só placas cheias, como quadrado e círculo: outras formas perderiam o contorno)
+    let badge = filled >= 188 && edge_same * 10 >= edge * 8 && other * 100 >= filled * 5;
+    if badge { idx = vote(17) }
     let bg = if badge { rgb(cen[top]) } else {
         let light = cen[top].iter().sum::<f32>() < 210.0; // desenho escuro pede ladrilho claro
         if light { 0xD9DEEA } else { mix(0x1D2540, rgb(cen[top]), 0.14) & 0xFFFFFF }
